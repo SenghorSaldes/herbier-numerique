@@ -49,3 +49,10 @@
 - Suppression du second emplacement d’import et des commandes de rotation de la seconde face.
 - Le scanner accepte désormais une seule photo, utilisée pour l’OCR et conservée avec la fiche botanique.
 - Mise à jour du cache PWA.
+
+
+## Correctif scanner — fiche unique sans cadrage manuel
+- Suppression des quatre réglages de sélection des bords (haut, droite, bas, gauche) et du redressement fin.
+- Le scanner affiche une seule prévisualisation de la page entière et analyse cette image sans demander de sélectionner des zones.
+- La rotation à 90° reste disponible en option.
+- Incrémentation du cache PWA pour forcer le chargement de cette interface corrigée.

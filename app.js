@@ -282,21 +282,22 @@ function openScanner() {
   $("#scannerDialog").showModal();
 }
 function renderScanPreviews() {
-  const labels = { top: "Haut", right: "Droite", bottom: "Bas", left: "Gauche" };
-  const cards = ["front", "back"].filter(k => scanFiles[k]).map(k => {
-    const cropControls = Object.entries(labels).map(([edge, label]) => `
-      <label class="crop-control">${label} <input type="range" min="0" max="20" step="1" value="${scanCrops[k][edge]}" data-scan-crop="${k}" data-crop-edge="${edge}"><span>${scanCrops[k][edge]}%</span></label>`).join("");
-    return `<div class="scan-preview"><strong>Fiche botanique</strong>
-      <img src="${imageURL(scanFiles[k])}" alt="Aperçu ${k}" style="clip-path:inset(${scanCrops[k].top}% ${scanCrops[k].right}% ${scanCrops[k].bottom}% ${scanCrops[k].left}%);transform:rotate(${scanFineRotations[k]}deg)">
-      <small>Rotation : ${scanRotations[k]}° + ajustement fin ${scanFineRotations[k]}°</small>
-      <label class="fine-rotation">Redresser légèrement <input type="range" min="-8" max="8" step="0.5" value="${scanFineRotations[k]}" data-scan-fine-rotate="${k}"><span>${scanFineRotations[k]}°</span></label>
-      <div class="crop-controls">${cropControls}</div></div>`;
-  });
-  // Revoke les URL temporaires précédentes pour éviter une accumulation mémoire.
   const target = $("#scanPreviews");
-  target.querySelectorAll("img").forEach(img => { if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src); });
-  target.innerHTML = cards.join("");
+  target.querySelectorAll("img").forEach(img => {
+    if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src);
+  });
+  if (!scanFiles.front) {
+    target.innerHTML = "";
+    return;
+  }
+  target.innerHTML = `
+    <div class="scan-preview">
+      <strong>Aperçu de la fiche entière</strong>
+      <img src="${imageURL(scanFiles.front)}" alt="Aperçu de la fiche botanique" style="transform:rotate(${scanRotations.front}deg)">
+      <small>La page entière sera analysée, sans sélection de zones ni de côtés.</small>
+    </div>`;
 }
+
 async function rotatedScanBlob(file, degrees, crop = { top: 0, right: 0, bottom: 0, left: 0 }) {
   const bitmap = await createImageBitmap(file), radians = degrees * Math.PI / 180;
   const rotated = document.createElement("canvas");
@@ -502,7 +503,7 @@ async function runPaperOCR() {
     const originalScans = [];
     for (const key of selected) {
       const original = scanFiles[key];
-      const processed = await rotatedScanBlob(original, scanRotations[key] + scanFineRotations[key], scanCrops[key]);
+      const processed = await rotatedScanBlob(original, scanRotations[key]);
       originalScans.push(original); // conserve la photo source, pas seulement la version transformée
       const result = await worker.recognize(processed);
       const bitmap = await createImageBitmap(processed);
@@ -578,25 +579,7 @@ document.addEventListener("click", e => {
   const key = e.target.closest("[data-scan-rotate]")?.dataset.scanRotate;
   if (key && scanFiles[key]) { scanRotations[key] = (scanRotations[key] + 90) % 360; renderScanPreviews(); }
 });
-document.addEventListener("input", e => {
-  const control = e.target.closest("[data-scan-crop]");
-  if (!control) return;
-  const key = control.dataset.scanCrop, edge = control.dataset.cropEdge;
-  if (!scanCrops[key] || !["top", "right", "bottom", "left"].includes(edge)) return;
-  scanCrops[key][edge] = Math.max(0, Math.min(20, Number(control.value) || 0));
-  const value = control.parentElement.querySelector("span"); if (value) value.textContent = scanCrops[key][edge] + "%";
-  const preview = control.closest(".scan-preview")?.querySelector("img");
-  if (preview) preview.style.clipPath = `inset(${scanCrops[key].top}% ${scanCrops[key].right}% ${scanCrops[key].bottom}% ${scanCrops[key].left}%)`;
-});
-document.addEventListener("input", e => {
-  const control = e.target.closest("[data-scan-fine-rotate]");
-  if (!control) return;
-  const key = control.dataset.scanFineRotate;
-  scanFineRotations[key] = Number(control.value) || 0;
-  const value = control.parentElement.querySelector("span"); if (value) value.textContent = scanFineRotations[key] + "°";
-  const preview = control.closest(".scan-preview")?.querySelector("img");
-  if (preview) preview.style.transform = `rotate(${scanFineRotations[key]}deg)`;
-});
+
 $("#runOCR").addEventListener("click", runPaperOCR);
 $("#useScansOnly").addEventListener("click", () => {
   const originals = scanFiles.front ? [scanFiles.front] : [];

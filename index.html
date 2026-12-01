@@ -115,14 +115,14 @@
   <dialog id="scannerDialog" class="plant-dialog scanner-dialog">
     <div class="scanner-content">
       <div class="dialog-header"><div><p class="eyebrow">IMPORT DE FICHES PAPIER</p><h2>Numériser une plante</h2></div><button type="button" class="close-button" id="closeScanner" aria-label="Fermer">×</button></div>
-      <p class="muted">Importe une photo de ta fiche botanique (une seule face). La photo originale sera conservée avec la plante. Tu peux corriger l’orientation, le cadrage et le contraste avant l’analyse.</p>
-      <p class="form-note">Le modèle de fiche comporte une seule page : un seul fichier suffit pour lancer l’analyse.</p>
+      <p class="muted">Importe une photo de ta fiche botanique (une seule face). La photo originale sera conservée avec la plante. Tu peux tourner la photo si nécessaire, puis lancer directement l’analyse de la page entière.</p>
+      <p class="form-note">Une seule photo suffit. Aucune sélection de face, de côté ou de zone n’est nécessaire.</p>
       <div class="scan-inputs">
         <label class="field-label">Photo de la fiche<input id="scanFront" type="file" accept="image/*" capture="environment"></label>
       </div>
       <div id="scanPreviews" class="scan-previews"></div>
       <div class="scan-tools">
-        <button type="button" class="secondary-button" data-scan-rotate="front">↻ Tourner la fiche</button>
+        <button type="button" class="secondary-button" data-scan-rotate="front">↻ Tourner la photo de 90°</button>
       </div>
       <p class="form-note">Conseil : photographie la feuille à plat, bien éclairée, sans ombre. L'OCR local vise surtout le texte imprimé : l'écriture manuscrite peut être ignorée ou mal reconnue. Une première connexion est nécessaire pour télécharger le moteur et le modèle français.</p>
       <div id="ocrStatus" class="ocr-status" role="status">L'OCR français est chargé à la demande. Une connexion est nécessaire au premier chargement de son moteur.</div>
