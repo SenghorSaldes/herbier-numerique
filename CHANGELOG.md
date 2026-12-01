@@ -61,3 +61,9 @@
 ## Correctif scanner — fiche unique
 - Le scanner affiche un seul champ d'importation et un seul bouton de rotation.
 - Version du cache PWA portée à v8 et vérification de mise à jour du service worker au démarrage.
+
+
+## v9 — Fiabilisation de l'analyse OCR
+- Correction de la variable du texte OCR brut, qui interrompait la fin du traitement.
+- Détection du surlignage jaune élargie autour des mots pour mieux inclure le fond surligné.
+- Incrément de la version du cache PWA.

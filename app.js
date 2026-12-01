@@ -334,16 +334,25 @@ async function loadTesseract() {
   return window.Tesseract;
 }
 function yellowRatio(blob, box) {
-  // Mesure la proportion de pixels jaunes dans la zone du mot reconnue par Tesseract.
+  // Les boîtes Tesseract serrent souvent les lettres : on élargit autour du mot
+  // pour inclure le surligneur qui se trouve derrière et autour du texte.
   const canvas=document.createElement("canvas"), ctx=canvas.getContext("2d",{willReadFrequently:true});
   const image=new Image(); const url=URL.createObjectURL(blob);
   return new Promise(resolve => {
     image.onload=()=>{
-      const x=Math.max(0,Math.floor(box.x0)), y=Math.max(0,Math.floor(box.y0));
-      const w=Math.max(1,Math.min(image.width-x,Math.ceil(box.x1-box.x0))), h=Math.max(1,Math.min(image.height-y,Math.ceil(box.y1-box.y0)));
+      const padX=Math.max(8,Math.ceil((box.x1-box.x0)*.22));
+      const padY=Math.max(6,Math.ceil((box.y1-box.y0)*.55));
+      const x=Math.max(0,Math.floor(box.x0-padX)), y=Math.max(0,Math.floor(box.y0-padY));
+      const right=Math.min(image.width,Math.ceil(box.x1+padX));
+      const bottom=Math.min(image.height,Math.ceil(box.y1+padY));
+      const w=Math.max(1,right-x), h=Math.max(1,bottom-y);
       canvas.width=w;canvas.height=h;ctx.drawImage(image,x,y,w,h);
       const d=ctx.getImageData(0,0,w,h).data;let yellow=0,total=0;
-      for(let i=0;i<d.length;i+=4){const r=d[i],g=d[i+1],b=d[i+2];if(r>175&&g>145&&b<145&&r-b>55&&g-b>35)yellow++;total++;}
+      for(let i=0;i<d.length;i+=4){
+        const r=d[i],g=d[i+1],b=d[i+2];
+        if(r>155&&g>125&&b<175&&r-b>35&&g-b>18&&r>=g*.88) yellow++;
+        total++;
+      }
       URL.revokeObjectURL(url);resolve(total?yellow/total:0);
     };
     image.onerror=()=>{URL.revokeObjectURL(url);resolve(0)};image.src=url;
@@ -501,11 +510,13 @@ async function runPaperOCR() {
     });
     const highlightedPages = [];
     const originalScans = [];
+    const rawOCRTexts = [];
     for (const key of selected) {
       const original = scanFiles[key];
       const processed = await rotatedScanBlob(original, scanRotations[key]);
       originalScans.push(original); // conserve la photo source, pas seulement la version transformée
       const result = await worker.recognize(processed);
+      rawOCRTexts.push(result.data.text || "");
       const bitmap = await createImageBitmap(processed);
       const words = result.data.words || [];
       const flags = [];
@@ -513,6 +524,7 @@ async function runPaperOCR() {
       highlightedPages.push({ lines: groupOCRWordsByLine(words, bitmap.width, bitmap.height, flags) });
       bitmap.close?.();
     }
+    const combined = rawOCRTexts.join("\n\n");
     const extracted = parseHighlightedBotanicalOCR(highlightedPages);
     pendingPaperScans = originalScans;
     await worker.terminate(); worker = null;
