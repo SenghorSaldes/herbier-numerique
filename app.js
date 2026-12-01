@@ -347,7 +347,7 @@ async function cropScanRegion(blob, rect, scale = 3) {
 // authentifié et après consentement. Aucune clé secrète ne doit être placée dans ce JavaScript.
 // Gemini 3.5 Flash-Lite est appelé via un proxy serveur : la clé API n'est jamais stockée dans l'application.
 // Après déploiement du Worker Cloudflare, remplacer cette URL par son adresse /api/scan.
-const GEMINI_API_ENDPOINT = "https://herbier-numerique.azgteam.workers.dev/api/scan";
+const GEMINI_API_ENDPOINT = "https://herbier-numerique.agzteam.workers.dev/api/scan";
 
 function yellowRatio(blob, box) {
   // Le surligneur dépasse souvent la boîte des lettres reconnues par Tesseract.
