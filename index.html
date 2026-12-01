@@ -116,9 +116,10 @@
     <div class="scanner-content">
       <div class="dialog-header"><div><p class="eyebrow">IMPORT DE FICHES PAPIER</p><h2>Numériser une plante</h2></div><button type="button" class="close-button" id="closeScanner" aria-label="Fermer">×</button></div>
       <p class="muted">Ajoute les deux faces de ta fiche ou importe des images. Les originaux seront conservés avec la plante. Tu peux corriger l'orientation, le cadrage et le contraste avant l'analyse.</p>
+      <p class="form-note">Il s'agit des deux faces complémentaires du même modèle de fiche, pas de deux modes de création différents. Tu peux importer les deux images ou une seule : elles seront associées à une seule plante.</p>
       <div class="two-fields scan-inputs">
-        <label class="field-label">1. Fiche d'identification<input id="scanFront" type="file" accept="image/*" capture="environment"></label>
-        <label class="field-label">2. Fiche descriptive<input id="scanBack" type="file" accept="image/*" capture="environment"></label>
+        <label class="field-label">Face 1 — Identification botanique<input id="scanFront" type="file" accept="image/*" capture="environment"></label>
+        <label class="field-label">Face 2 — Description et tableaux<input id="scanBack" type="file" accept="image/*" capture="environment"></label>
       </div>
       <div id="scanPreviews" class="scan-previews"></div>
       <div class="scan-tools">

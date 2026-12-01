@@ -101,6 +101,8 @@ async function refreshPlants() { plants = await getAllPlants(); renderHome(); if
 
 function openPlantDialog(plant = null) {
   $("#ocrReviewNote")?.remove();
+  $("#plantForm").querySelector(".ocr-raw-text")?.remove();
+  $("#formTitle").parentElement.querySelectorAll(".form-note").forEach((el, i) => { if (i > 0) el.remove(); });
   $("#plantForm").reset(); currentPhotos = [];
   $("#plantId").value = plant?.id || "";
   $("#formTitle").textContent = plant ? "Modifier la fiche" : "Nouvelle plante";
@@ -346,61 +348,141 @@ function yellowRatio(blob, box) {
     image.onerror=()=>{URL.revokeObjectURL(url);resolve(0)};image.src=url;
   });
 }
+function normalizeOCRLabel(value) {
+  return String(value || "").toLocaleLowerCase("fr")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+}
 function extractLabeled(text, labels) {
-  const lines = text.replace(/\r/g, "").split("\n");
-  for (const label of labels) {
-    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp("^\\s*" + escaped + "\\s*[:：–—-]\\s*(.*?)\\s*$", "i");
-    const line = lines.find(value => re.test(value));
-    if (line) {
-      const match = line.match(re);
-      if (match && match[1] && match[1].trim().length >= 1) return match[1].trim().slice(0, 500);
+  // Les fiches papier utilisent parfois des tableaux : valeur après ":" / "-" / tabulation,
+  // ou sur la ligne suivante. On tolère aussi les accents et les séparateurs perdus par l'OCR.
+  const lines = String(text || "").replace(/\r/g, "").split("\n")
+    .map(line => line.replace(/\s+/g, " ").trim());
+  const normalizedLabels = labels.map(label => normalizeOCRLabel(label)).sort((a,b) => b.length-a.length);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i].replace(/^[•·▪►>\-\s]+/, "").trim();
+    if (!raw) continue;
+    const norm = normalizeOCRLabel(raw);
+    for (const label of normalizedLabels) {
+      if (!norm.startsWith(label)) continue;
+      // Coupe dans la chaîne originale après le libellé, sans dépendre de la ponctuation reconnue.
+      const rawNorm = normalizeOCRLabel(raw);
+      if (!rawNorm.startsWith(label)) continue;
+      let remainder = raw;
+      // Repère la fin du libellé en comptant les caractères alphanumériques, les séparateurs OCR étant variables.
+      const labelWords = label.split(" ");
+      const rawWords = raw.split(/\s+/);
+      let consumed = 0, matched = [];
+      for (const word of rawWords) {
+        const cleaned = normalizeOCRLabel(word);
+        if (!cleaned) { consumed += word.length + 1; continue; }
+        if (matched.length >= labelWords.length) break;
+        matched.push(cleaned);
+        consumed += word.length + 1;
+        if (matched.length === labelWords.length) break;
+        if (!label.startsWith(matched.join(" "))) break;
+      }
+      remainder = raw.slice(Math.min(consumed, raw.length)).replace(/^[\s:：;,\-–—|.]+/, "").trim();
+      // Les mots de valeur peuvent être collés au libellé sans ponctuation (ex. "Famille Rosaceae").
+      if (!remainder && rawNorm.length > label.length) {
+        const rawWords2 = raw.split(/\s+/);
+        let seen = "";
+        for (let j=0;j<rawWords2.length;j++) {
+          const next = normalizeOCRLabel((seen + " " + rawWords2[j]).trim());
+          if (next === label) { remainder = rawWords2.slice(j+1).join(" ").replace(/^[\s:：;,\-–—|.]+/,"").trim(); break; }
+          seen = (seen + " " + rawWords2[j]).trim();
+        }
+      }
+      if (remainder.length >= 1) return remainder.slice(0, 700);
+      // Valeur placée sous le libellé dans les tableaux / formulaires à cases.
+      for (let j = i + 1; j < Math.min(lines.length, i + 3); j++) {
+        const next = lines[j].trim();
+        if (!next) continue;
+        const nextNorm = normalizeOCRLabel(next);
+        if (normalizedLabels.some(l => nextNorm.startsWith(l))) break;
+        if (next.length > 1 && next.length < 240) return next.slice(0, 700);
+      }
     }
   }
   return "";
 }
-function normalizeOCRWord(value) {
-  return String(value || "").toLocaleLowerCase("fr").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]/g, "");
-}
-function parseBotanicalOCR(text, yellowWords) {
-  const clean = text.replace(/\r/g, "").replace(/[ \t]+/g, " ");
+function parseHighlightedBotanicalOCR(highlightedLines) {
+  // Cette fiche utilise le jaune comme code de sélection : aucun texte non surligné
+  // n'est utilisé comme valeur. Les mots OCR non jaunes servent seulement à repérer la rubrique.
   const out = {};
-  const patterns = {
-    commonName: ["nom commun", "nom vernaculaire", "nom français"],
-    scientificName: ["nom scientifique", "nom latin"],
-    family: ["famille botanique", "famille"],
-    habitat: ["habitat", "milieu", "écologie"],
-    geographicOrigin: ["origine géographique", "origine"],
-    soilType: ["type de sol", "nature du sol"],
-    soilPH: ["ph du sol", "ph"], exposure: ["exposition"], hardiness: ["rusticité"],
-    growthRate: ["vitesse de croissance", "croissance"],
-    propagation: ["mode de multiplication", "multiplication"], maintenance: ["entretien"],
-    heightMin: ["hauteur minimale", "hauteur min"], heightMax: ["hauteur maximale", "hauteur max"],
-    plantHabit: ["port"], foliageType: ["type de feuillage"], foliageShape: ["forme du feuillage", "forme des feuilles"],
-    foliageColor: ["couleur du feuillage"], flowerColor: ["couleur des fleurs", "couleur fleur"],
-    color: ["couleur dominante", "couleur générale"],
-    fruits: ["fruits", "fruit"], horticulturalUse: ["utilisation horticole", "utilisations horticoles", "usage horticole"]
+  const add = (field, value) => {
+    const clean = String(value || "").replace(/\s+/g, " ").trim();
+    if (!clean) return;
+    out[field] = out[field] ? `${out[field]} ; ${clean}` : clean;
   };
-  Object.entries(patterns).forEach(([field, labels]) => {
-    const value = extractLabeled(clean, labels);
-    if (value) out[field] = value;
-  });
-  const months = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
-  const normalizedYellow = yellowWords.map(normalizeOCRWord).filter(Boolean);
-  const selectedMonths = months.filter(month => {
-    const n = normalizeOCRWord(month);
-    const short = n.slice(0, 3);
-    return normalizedYellow.some(word => word === n || (word.length >= 3 && word === short));
-  });
-  if (selectedMonths.length) out.floweringMonths = selectedMonths.join(", ");
-  const flowering = extractLabeled(clean, ["période de floraison", "floraison"]);
-  if (flowering) out.flowering = flowering;
-  const description = extractLabeled(clean, ["description", "caractères descriptifs"]);
-  if (description) out.description = description;
-  if (yellowWords.length) {
-    out.features = "Sélections surlignées détectées (à vérifier) : " + [...new Set(yellowWords)].join(", ");
+  for (const page of highlightedLines) {
+    const lines = page.lines || [];
+    const heading = lines.find(line => /fiche\s+descriptive/i.test(line.fullText));
+    const headingY = heading ? heading.y : 0;
+    const usableHeight = Math.max(.2, 1 - headingY);
+    for (const line of lines) {
+      if (!line.selectedText) continue;
+      const x = line.x;
+      const y = Math.max(0, Math.min(1, (line.y - headingY) / usableHeight));
+      const context = normalizeOCRLabel(line.fullText);
+      const selected = line.selectedText;
+      const has = (...terms) => terms.some(term => context.includes(normalizeOCRLabel(term)));
+
+      // Colonne gauche : origine, milieu, remarques, sol, rusticité, croissance, taille.
+      if (x < .49) {
+        if (has("origine") || (y >= .06 && y < .16)) add("geographicOrigin", selected);
+        else if (has("milieu") || (y >= .15 && y < .23)) add("habitat", selected);
+        else if (has("sol") || (y >= .48 && y < .65)) add("soilType", selected);
+        else if (has("rusticite") || (y >= .68 && y < .76)) add("hardiness", selected);
+        else if (has("croissance") || (y >= .75 && y < .82)) add("growthRate", selected);
+        else if (has("taille") || (y >= .82 && y < .94)) add("maintenance", selected);
+        else if (has("remarques") || (y >= .23 && y < .48)) add("description", selected);
+      }
+      // Colonne droite : hauteur, feuilles, floraison, fruits et utilisation.
+      else {
+        if (has("hauteur") || (y >= .06 && y < .20)) add("heightMax", selected);
+        else if (has("feuilles") || (y >= .20 && y < .35)) {
+          if (has("couleur")) add("foliageColor", selected);
+          else if (has("compos" , "simple")) add("foliageShape", selected);
+          else add("foliageType", selected);
+        }
+        else if (has("fleurs") || has("couleur" ) || (y >= .35 && y < .50)) {
+          if (has("couleur")) add("flowerColor", selected);
+          else if (line.selectedMonthIndices?.length) {
+            const months = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+            add("floweringMonths", line.selectedMonthIndices.map(index => months[index]).join(", "));
+          } else add("floweringMonths", selected);
+        }
+        else if (has("fruit") || (y >= .49 && y < .62)) add("fruits", selected);
+        else if (has("utilisation") || (y >= .80 && y < .96)) add("horticulturalUse", selected);
+      }
+    }
   }
   return out;
+}
+function groupOCRWordsByLine(words, width, height, yellowFlags) {
+  const yellowSet = new Set((words || []).filter((word, index) => yellowFlags[index]));
+  const sorted = [...(words || [])].filter(w => w.text && w.bbox).sort((a,b) => a.bbox.y0-b.bbox.y0 || a.bbox.x0-b.bbox.x0);
+  const lines = [];
+  sorted.forEach((word, index) => {
+    const y = ((word.bbox.y0 + word.bbox.y1) / 2) / height;
+    let line = lines.find(item => Math.abs(item.y - y) < .014);
+    if (!line) { line = { y, words: [] }; lines.push(line); }
+    line.words.push({ word, selected: yellowSet.has(word) });
+    line.y = line.words.reduce((sum, item) => sum + ((item.word.bbox.y0 + item.word.bbox.y1) / 2) / height, 0) / line.words.length;
+  });
+  return lines.map(line => {
+    line.words.sort((a,b) => a.word.bbox.x0-b.word.bbox.x0);
+    const first = line.words[0].word.bbox;
+    const fullText = line.words.map(item => item.word.text).join(" ");
+    const selectedItems = line.words.filter(item => item.selected);
+    const selectedText = selectedItems.map(item => item.word.text).join(" ");
+    const monthLetters = line.words.filter(item => /^[JFMASOND]$/i.test(item.word.text.trim()));
+    const selectedMonthIndices = monthLetters.length >= 10
+      ? selectedItems.map(item => monthLetters.findIndex(month => month.word === item.word)).filter(index => index >= 0)
+      : [];
+    return { y: line.y, x: first.x0 / width, fullText, selectedText, selectedMonthIndices };
+  });
 }
 async function runPaperOCR() {
   const selected = ["front", "back"].filter(key => scanFiles[key]);
@@ -416,19 +498,21 @@ async function runPaperOCR() {
       },
       cacheMethod: "write"
     });
-    let combined = "", yellow = [];
+    const highlightedPages = [];
     const originalScans = [];
     for (const key of selected) {
       const original = scanFiles[key];
       const processed = await rotatedScanBlob(original, scanRotations[key] + scanFineRotations[key], scanCrops[key]);
       originalScans.push(original); // conserve la photo source, pas seulement la version transformée
       const result = await worker.recognize(processed);
-      combined += "\n" + (result.data.text || "");
-      for (const word of (result.data.words || [])) {
-        if (word.text && await yellowRatio(processed, word.bbox) > .12) yellow.push(word.text);
-      }
+      const bitmap = await createImageBitmap(processed);
+      const words = result.data.words || [];
+      const flags = [];
+      for (const word of words) flags.push(!!word.text && await yellowRatio(processed, word.bbox) > .12);
+      highlightedPages.push({ lines: groupOCRWordsByLine(words, bitmap.width, bitmap.height, flags) });
+      bitmap.close?.();
     }
-    const extracted = parseBotanicalOCR(combined, yellow);
+    const extracted = parseHighlightedBotanicalOCR(highlightedPages);
     pendingPaperScans = originalScans;
     await worker.terminate(); worker = null;
     $("#scannerDialog").close();
@@ -442,9 +526,25 @@ async function runPaperOCR() {
     $("#ocrReviewNote")?.remove();
     const note = document.createElement("p");
     note.id = "ocrReviewNote"; note.className = "form-note";
-    note.textContent = "Propositions issues de l'OCR : l'écriture manuscrite peut être mal reconnue. Les champs non reconnus restent vides. Les sélections jaunes sont indicatives. Vérifie chaque information avant validation.";
+    note.textContent = "Seules les informations détectées dans les zones jaunes sont proposées. Le texte non surligné sert uniquement à repérer les rubriques et n’est pas repris comme donnée. Vérifie les propositions avant validation.";
     $("#formTitle").parentElement.appendChild(note);
-    notify("Analyse terminée : vérifie les champs avant l'enregistrement.");
+    const summary = document.createElement("p");
+    summary.className = "form-note";
+    summary.textContent = Object.keys(extracted).length
+      ? `${Object.keys(extracted).length} champ(s) prérempli(s) : ${Object.keys(extracted).join(", ")}. Les autres champs n'ont pas été reconnus avec suffisamment de fiabilité.`
+      : "Aucun champ n'a pu être associé automatiquement. Le texte reconnu est disponible ci-dessous pour t'aider à saisir les informations.";
+    $("#formTitle").parentElement.appendChild(summary);
+    const rawDetails = document.createElement("details");
+    rawDetails.className = "ocr-raw-text";
+    const rawSummary = document.createElement("summary");
+    rawSummary.textContent = "Afficher le texte brut reconnu par l'OCR";
+    const rawPre = document.createElement("pre");
+    rawPre.textContent = combined.trim() || "Aucun texte reconnu.";
+    rawPre.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font-size:.85rem;padding:10px;background:#f4f3ee;border-radius:10px";
+    rawDetails.append(rawSummary, rawPre);
+    $("#plantForm").insertBefore(rawDetails, $("#plantForm").querySelector(".dialog-actions"));
+    notify(Object.keys(extracted).length ? `Analyse terminée : ${Object.keys(extracted).length} champ(s) prérempli(s).` : "Analyse terminée, mais aucun champ n'a été reconnu.");
+
   } catch (error) {
     console.error(error);
     $("#ocrStatus").textContent = error.message || "Erreur pendant l'analyse.";

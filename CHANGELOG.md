@@ -26,3 +26,20 @@
 - Pas de moteur spécialisé manuscrit ni de service cloud intégré.
 - Pas de détection automatique des coins ni de correction de perspective ; cadrage et redressement sont manuels.
 - Détection du jaune basée sur les zones de mots OCR, donc les cases cochées isolées peuvent ne pas être détectées.
+
+## Correctif scanner — 1er décembre 2026
+
+- Clarification : face 1 et face 2 sont deux parties d’une même fiche botanique, associées à une seule plante.
+- Extraction OCR plus tolérante aux libellés sans ponctuation, aux valeurs sur la ligne suivante et aux tableaux simples.
+- Affichage du nombre de champs préremplis et de la liste des champs concernés.
+- Affichage du texte brut OCR quand l’extraction automatique ne trouve pas de champ, pour permettre une vérification manuelle.
+- Suppression d’une correspondance trop large (« type ») qui pouvait remplir le mauvais champ.
+- Incrément du cache PWA pour forcer le chargement du correctif.
+
+## Reconnaissance ciblée sur les surlignages jaunes — 1er décembre 2026
+
+- Le texte non surligné n'est plus utilisé comme donnée de la plante : il sert uniquement à repérer les rubriques de la fiche.
+- Les mots détectés dans les zones jaunes sont associés aux champs selon la rubrique et la position sur la fiche descriptive.
+- Les mois surlignés sont associés à leur position dans la rangée des 12 mois lorsque l'OCR les distingue.
+- Les champs d'identification du recto (nom commun, nom botanique, famille) restent vides puisqu'ils ne sont pas surlignés sur le modèle fourni.
+- Cache PWA incrémenté en v5.
