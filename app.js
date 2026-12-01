@@ -1,11 +1,18 @@
 const DB_NAME = "herbarium-db";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 let db;
 let plants = [];
 let currentPhotos = [];
+let pendingPaperScans = [];
+let scanFiles = { front: null, back: null };
+let scanRotations = { front: 0, back: 0 };
+let scanFineRotations = { front: 0, back: 0 };
+let scanCrops = { front: { top: 0, right: 0, bottom: 0, left: 0 }, back: { top: 0, right: 0, bottom: 0, left: 0 } };
+let scanYellowTerms = [];
 let deferredInstallPrompt = null;
 let quiz = null;
 let toastTimer;
+const EXTRA_FIELDS = ["geographicOrigin","soilType","soilPH","exposure","hardiness","growthRate","propagation","maintenance","heightMin","heightMax","plantHabit","foliageType","foliageShape","foliageColor","flowerColor","floweringMonths","fruits","horticulturalUse"];
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -83,7 +90,7 @@ function renderHome() {
 }
 function renderCollection() {
   const query = ($("#searchInput").value || "").trim().toLocaleLowerCase("fr");
-  const filtered = [...plants].filter(p => [p.commonName,p.scientificName,p.family,p.habitat,p.plantType].join(" ").toLocaleLowerCase("fr").includes(query))
+  const filtered = [...plants].filter(p => [p.commonName,p.scientificName,p.family,p.habitat,p.plantType,p.geographicOrigin,p.horticulturalUse].join(" ").toLocaleLowerCase("fr").includes(query))
     .sort((a,b) => a.commonName.localeCompare(b.commonName, "fr"));
   $("#collectionCount").textContent = `${filtered.length} plante${filtered.length > 1 ? "s" : ""}`;
   const grid = $("#plantGrid");
@@ -93,6 +100,7 @@ function renderCollection() {
 async function refreshPlants() { plants = await getAllPlants(); renderHome(); if ($("#collectionView").classList.contains("active")) renderCollection(); }
 
 function openPlantDialog(plant = null) {
+  $("#ocrReviewNote")?.remove();
   $("#plantForm").reset(); currentPhotos = [];
   $("#plantId").value = plant?.id || "";
   $("#formTitle").textContent = plant ? "Modifier la fiche" : "Nouvelle plante";
@@ -105,7 +113,9 @@ function openPlantDialog(plant = null) {
   $("#color").value = plant?.color || "";
   $("#description").value = plant?.description || "";
   $("#features").value = plant?.features || "";
+  EXTRA_FIELDS.forEach(id => { const el = $("#"+id); if (el) el.value = plant?.[id] || ""; });
   currentPhotos = [...(plant?.photos || [])];
+  pendingPaperScans = [...(plant?.paperScans || [])];
   renderPhotoPreviews();
   $("#plantDialog").showModal();
 }
@@ -130,14 +140,18 @@ async function savePlant(event) {
   const existing = plants.find(p => p.id === id);
   const newFiles = [...$("#photos").files];
   try {
-    for (const file of newFiles) currentPhotos.push(await compressImage(file));
+    const photosToSave = [...currentPhotos];
+    for (const file of newFiles) photosToSave.push(await compressImage(file));
     const plant = {
+      ...(existing || {}),
       id, commonName, scientificName: $("#scientificName").value.trim(), family: $("#family").value.trim(),
       plantType: $("#plantType").value, habitat: $("#habitat").value.trim(), flowering: $("#flowering").value.trim(),
       color: $("#color").value.trim(), description: $("#description").value.trim(), features: $("#features").value.trim(),
-      photos: currentPhotos, createdAt: existing?.createdAt || Date.now(), updatedAt: Date.now()
+      ...Object.fromEntries(EXTRA_FIELDS.map(id => [id, $("#"+id)?.value.trim() || ""])),
+      photos: photosToSave, paperScans: pendingPaperScans,
+      createdAt: existing?.createdAt || Date.now(), updatedAt: Date.now()
     };
-    await putPlant(plant); $("#plantDialog").close(); await refreshPlants();
+    await putPlant(plant); currentPhotos = photosToSave; $("#photos").value = ""; $("#plantDialog").close(); await refreshPlants();
     notify(existing ? "Fiche mise à jour." : "Plante ajoutée à ton herbier.");
   } catch (error) { console.error(error); notify("Impossible d'enregistrer cette fiche."); }
 }
@@ -153,6 +167,8 @@ function showPlantDetail(id) {
     ${detailSection("Famille",p.family)}${detailSection("Type",p.plantType)}${detailSection("Habitat / milieu",p.habitat)}
     ${detailSection("Floraison",p.flowering)}${detailSection("Couleur",p.color)}${detailSection("Description",p.description)}
     ${detailSection("Autres caractéristiques",p.features)}
+    ${EXTRA_FIELDS.map(id => detailSection(({geographicOrigin:"Origine géographique",soilType:"Type de sol",soilPH:"pH",exposure:"Exposition",hardiness:"Rusticité",growthRate:"Vitesse de croissance",propagation:"Mode de multiplication",maintenance:"Entretien",heightMin:"Hauteur minimale",heightMax:"Hauteur maximale",plantHabit:"Port",foliageType:"Type de feuillage",foliageShape:"Forme du feuillage",foliageColor:"Couleur du feuillage",flowerColor:"Couleur des fleurs",floweringMonths:"Mois de floraison",fruits:"Fruits",horticulturalUse:"Utilisation horticole"})[id],p[id])).join("")}
+    ${p.paperScans?.length ? `<section class="detail-section"><h3>Fiches papier originales</h3><div class="detail-photos">${p.paperScans.map((scan, i) => `<img src="${imageURL(scan)}" alt="Scan papier ${i + 1}">`).join("")}</div></section>` : ""}
     <p class="muted">Fiche créée le ${formatDate(p.createdAt)} · Modifiée le ${formatDate(p.updatedAt)}</p>`;
   showView("detailView");
 }
@@ -252,9 +268,197 @@ function renderQuizEnd() {
   $("#backHome").addEventListener("click", () => showView("homeView"));
 }
 
+
+// --- Scanner de fiches papier : OCR local à la demande + extraction prudente ---
+function openScanner() {
+  scanFiles = { front: null, back: null }; scanRotations = { front: 0, back: 0 }; scanFineRotations = { front: 0, back: 0 };
+  scanCrops = { front: { top: 0, right: 0, bottom: 0, left: 0 }, back: { top: 0, right: 0, bottom: 0, left: 0 } }; scanYellowTerms = [];
+  $("#scanFront").value = ""; $("#scanBack").value = "";
+  $("#scanPreviews").querySelectorAll("img").forEach(img => { if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src); });
+  $("#scanPreviews").innerHTML = "";
+  $("#ocrStatus").textContent = "Ajoute une ou deux photographies. L'analyse ne remplit que les champs reconnus sans ambiguïté.";
+  $("#scannerDialog").showModal();
+}
+function renderScanPreviews() {
+  const labels = { top: "Haut", right: "Droite", bottom: "Bas", left: "Gauche" };
+  const cards = ["front", "back"].filter(k => scanFiles[k]).map(k => {
+    const cropControls = Object.entries(labels).map(([edge, label]) => `
+      <label class="crop-control">${label} <input type="range" min="0" max="20" step="1" value="${scanCrops[k][edge]}" data-scan-crop="${k}" data-crop-edge="${edge}"><span>${scanCrops[k][edge]}%</span></label>`).join("");
+    return `<div class="scan-preview"><strong>${k === "front" ? "Fiche d'identification" : "Fiche descriptive"}</strong>
+      <img src="${imageURL(scanFiles[k])}" alt="Aperçu ${k}" style="clip-path:inset(${scanCrops[k].top}% ${scanCrops[k].right}% ${scanCrops[k].bottom}% ${scanCrops[k].left}%);transform:rotate(${scanFineRotations[k]}deg)">
+      <small>Rotation : ${scanRotations[k]}° + ajustement fin ${scanFineRotations[k]}°</small>
+      <label class="fine-rotation">Redresser légèrement <input type="range" min="-8" max="8" step="0.5" value="${scanFineRotations[k]}" data-scan-fine-rotate="${k}"><span>${scanFineRotations[k]}°</span></label>
+      <div class="crop-controls">${cropControls}</div></div>`;
+  });
+  // Revoke les URL temporaires précédentes pour éviter une accumulation mémoire.
+  const target = $("#scanPreviews");
+  target.querySelectorAll("img").forEach(img => { if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src); });
+  target.innerHTML = cards.join("");
+}
+async function rotatedScanBlob(file, degrees, crop = { top: 0, right: 0, bottom: 0, left: 0 }) {
+  const bitmap = await createImageBitmap(file), radians = degrees * Math.PI / 180;
+  const rotated = document.createElement("canvas");
+  rotated.width = Math.ceil(Math.abs(bitmap.width * Math.cos(radians)) + Math.abs(bitmap.height * Math.sin(radians)));
+  rotated.height = Math.ceil(Math.abs(bitmap.width * Math.sin(radians)) + Math.abs(bitmap.height * Math.cos(radians)));
+  const rctx = rotated.getContext("2d");
+  rctx.translate(rotated.width / 2, rotated.height / 2); rctx.rotate(radians);
+  rctx.drawImage(bitmap, -bitmap.width / 2, -bitmap.height / 2); bitmap.close?.();
+  const x = Math.round(rotated.width * crop.left / 100), y = Math.round(rotated.height * crop.top / 100);
+  const width = Math.max(1, rotated.width - x - Math.round(rotated.width * crop.right / 100));
+  const height = Math.max(1, rotated.height - y - Math.round(rotated.height * crop.bottom / 100));
+  const output = document.createElement("canvas");
+  const scale = Math.min(1, 2400 / Math.max(width, height));
+  output.width = Math.max(1, Math.round(width * scale)); output.height = Math.max(1, Math.round(height * scale));
+  const ctx = output.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(rotated, x, y, width, height, 0, 0, output.width, output.height);
+  // Amélioration légère du contraste, sans suppression de la couleur jaune utile à la détection.
+  const frame = ctx.getImageData(0, 0, output.width, output.height), data = frame.data;
+  for (let i = 0; i < data.length; i += 4) {
+    for (let c = 0; c < 3; c++) data[i + c] = Math.max(0, Math.min(255, (data[i + c] - 128) * 1.12 + 128));
+  }
+  ctx.putImageData(frame, 0, 0);
+  return await new Promise((resolve, reject) => output.toBlob(blob => blob ? resolve(blob) : reject(new Error("Impossible de préparer l'image.")), "image/jpeg", .94));
+}
+// Extension future : un adaptateur manuscrit cloud pourra être ajouté ici, via un endpoint serveur
+// authentifié et après consentement. Aucune clé secrète ne doit être placée dans ce JavaScript.
+async function loadTesseract() {
+  if (window.Tesseract) return window.Tesseract;
+  await new Promise((resolve,reject) => {
+    const script=document.createElement("script"); script.src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+    script.onload=resolve; script.onerror=()=>reject(new Error("Impossible de charger le moteur OCR. Une connexion Internet est nécessaire au premier chargement."));
+    document.head.appendChild(script);
+  });
+  return window.Tesseract;
+}
+function yellowRatio(blob, box) {
+  // Mesure la proportion de pixels jaunes dans la zone du mot reconnue par Tesseract.
+  const canvas=document.createElement("canvas"), ctx=canvas.getContext("2d",{willReadFrequently:true});
+  const image=new Image(); const url=URL.createObjectURL(blob);
+  return new Promise(resolve => {
+    image.onload=()=>{
+      const x=Math.max(0,Math.floor(box.x0)), y=Math.max(0,Math.floor(box.y0));
+      const w=Math.max(1,Math.min(image.width-x,Math.ceil(box.x1-box.x0))), h=Math.max(1,Math.min(image.height-y,Math.ceil(box.y1-box.y0)));
+      canvas.width=w;canvas.height=h;ctx.drawImage(image,x,y,w,h);
+      const d=ctx.getImageData(0,0,w,h).data;let yellow=0,total=0;
+      for(let i=0;i<d.length;i+=4){const r=d[i],g=d[i+1],b=d[i+2];if(r>175&&g>145&&b<145&&r-b>55&&g-b>35)yellow++;total++;}
+      URL.revokeObjectURL(url);resolve(total?yellow/total:0);
+    };
+    image.onerror=()=>{URL.revokeObjectURL(url);resolve(0)};image.src=url;
+  });
+}
+function extractLabeled(text, labels) {
+  const lines = text.replace(/\r/g, "").split("\n");
+  for (const label of labels) {
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp("^\\s*" + escaped + "\\s*[:：–—-]\\s*(.*?)\\s*$", "i");
+    const line = lines.find(value => re.test(value));
+    if (line) {
+      const match = line.match(re);
+      if (match && match[1] && match[1].trim().length >= 1) return match[1].trim().slice(0, 500);
+    }
+  }
+  return "";
+}
+function normalizeOCRWord(value) {
+  return String(value || "").toLocaleLowerCase("fr").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]/g, "");
+}
+function parseBotanicalOCR(text, yellowWords) {
+  const clean = text.replace(/\r/g, "").replace(/[ \t]+/g, " ");
+  const out = {};
+  const patterns = {
+    commonName: ["nom commun", "nom vernaculaire", "nom français"],
+    scientificName: ["nom scientifique", "nom latin"],
+    family: ["famille botanique", "famille"],
+    habitat: ["habitat", "milieu", "écologie"],
+    geographicOrigin: ["origine géographique", "origine"],
+    soilType: ["type de sol", "nature du sol"],
+    soilPH: ["ph du sol", "ph"], exposure: ["exposition"], hardiness: ["rusticité"],
+    growthRate: ["vitesse de croissance", "croissance"],
+    propagation: ["mode de multiplication", "multiplication"], maintenance: ["entretien"],
+    heightMin: ["hauteur minimale", "hauteur min"], heightMax: ["hauteur maximale", "hauteur max"],
+    plantHabit: ["port"], foliageType: ["type de feuillage"], foliageShape: ["forme du feuillage", "forme des feuilles"],
+    foliageColor: ["couleur du feuillage"], flowerColor: ["couleur des fleurs", "couleur fleur"],
+    color: ["couleur dominante", "couleur générale"],
+    fruits: ["fruits", "fruit"], horticulturalUse: ["utilisation horticole", "utilisations horticoles", "usage horticole"]
+  };
+  Object.entries(patterns).forEach(([field, labels]) => {
+    const value = extractLabeled(clean, labels);
+    if (value) out[field] = value;
+  });
+  const months = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+  const normalizedYellow = yellowWords.map(normalizeOCRWord).filter(Boolean);
+  const selectedMonths = months.filter(month => {
+    const n = normalizeOCRWord(month);
+    const short = n.slice(0, 3);
+    return normalizedYellow.some(word => word === n || (word.length >= 3 && word === short));
+  });
+  if (selectedMonths.length) out.floweringMonths = selectedMonths.join(", ");
+  const flowering = extractLabeled(clean, ["période de floraison", "floraison"]);
+  if (flowering) out.flowering = flowering;
+  const description = extractLabeled(clean, ["description", "caractères descriptifs"]);
+  if (description) out.description = description;
+  if (yellowWords.length) {
+    out.features = "Sélections surlignées détectées (à vérifier) : " + [...new Set(yellowWords)].join(", ");
+  }
+  return out;
+}
+async function runPaperOCR() {
+  const selected = ["front", "back"].filter(key => scanFiles[key]);
+  if (!selected.length) { notify("Ajoute au moins une photographie."); return; }
+  const button = $("#runOCR"); button.disabled = true;
+  let worker = null;
+  try {
+    $("#ocrStatus").textContent = "Préparation des images et chargement du moteur OCR…";
+    const T = await loadTesseract();
+    worker = await T.createWorker("fra", 1, {
+      logger: message => {
+        if (message.status) $("#ocrStatus").textContent = `OCR : ${message.status}${message.progress ? " " + Math.round(message.progress * 100) + "%" : ""}`;
+      },
+      cacheMethod: "write"
+    });
+    let combined = "", yellow = [];
+    const originalScans = [];
+    for (const key of selected) {
+      const original = scanFiles[key];
+      const processed = await rotatedScanBlob(original, scanRotations[key] + scanFineRotations[key], scanCrops[key]);
+      originalScans.push(original); // conserve la photo source, pas seulement la version transformée
+      const result = await worker.recognize(processed);
+      combined += "\n" + (result.data.text || "");
+      for (const word of (result.data.words || [])) {
+        if (word.text && await yellowRatio(processed, word.bbox) > .12) yellow.push(word.text);
+      }
+    }
+    const extracted = parseBotanicalOCR(combined, yellow);
+    pendingPaperScans = originalScans;
+    await worker.terminate(); worker = null;
+    $("#scannerDialog").close();
+    openPlantDialog();
+    pendingPaperScans = originalScans;
+    Object.entries(extracted).forEach(([field, value]) => {
+      const element = $("#" + field);
+      if (element && !element.value) element.value = value;
+    });
+    $("#formTitle").textContent = "Vérifier la fiche numérisée";
+    $("#ocrReviewNote")?.remove();
+    const note = document.createElement("p");
+    note.id = "ocrReviewNote"; note.className = "form-note";
+    note.textContent = "Propositions issues de l'OCR : l'écriture manuscrite peut être mal reconnue. Les champs non reconnus restent vides. Les sélections jaunes sont indicatives. Vérifie chaque information avant validation.";
+    $("#formTitle").parentElement.appendChild(note);
+    notify("Analyse terminée : vérifie les champs avant l'enregistrement.");
+  } catch (error) {
+    console.error(error);
+    $("#ocrStatus").textContent = error.message || "Erreur pendant l'analyse.";
+    notify("La numérisation n'a pas pu être terminée.");
+  } finally {
+    if (worker) await worker.terminate().catch(() => {});
+    button.disabled = false;
+  }
+}
+
 document.addEventListener("click", async event => {
   const action = event.target.closest("[data-action]")?.dataset.action;
   if(action==="new-plant") openPlantDialog();
+  if(action==="scan-plant") openScanner();
   if(action==="collection") showView("collectionView");
   if(action==="start-photo") startPhotoQuiz();
   if(action==="start-tf") startTFQuiz();
@@ -269,6 +473,46 @@ document.addEventListener("click", async event => {
   const remove = event.target.closest("[data-remove-photo]")?.dataset.removePhoto;
   if(remove !== undefined) { currentPhotos.splice(Number(remove),1); renderPhotoPreviews(); }
 });
+$("#scanFront").addEventListener("change",e=>{scanFiles.front=e.target.files[0]||null;renderScanPreviews();});
+$("#scanBack").addEventListener("change",e=>{scanFiles.back=e.target.files[0]||null;renderScanPreviews();});
+document.addEventListener("click", e => {
+  const key = e.target.closest("[data-scan-rotate]")?.dataset.scanRotate;
+  if (key && scanFiles[key]) { scanRotations[key] = (scanRotations[key] + 90) % 360; renderScanPreviews(); }
+});
+document.addEventListener("input", e => {
+  const control = e.target.closest("[data-scan-crop]");
+  if (!control) return;
+  const key = control.dataset.scanCrop, edge = control.dataset.cropEdge;
+  if (!scanCrops[key] || !["top", "right", "bottom", "left"].includes(edge)) return;
+  scanCrops[key][edge] = Math.max(0, Math.min(20, Number(control.value) || 0));
+  const value = control.parentElement.querySelector("span"); if (value) value.textContent = scanCrops[key][edge] + "%";
+  const preview = control.closest(".scan-preview")?.querySelector("img");
+  if (preview) preview.style.clipPath = `inset(${scanCrops[key].top}% ${scanCrops[key].right}% ${scanCrops[key].bottom}% ${scanCrops[key].left}%)`;
+});
+document.addEventListener("input", e => {
+  const control = e.target.closest("[data-scan-fine-rotate]");
+  if (!control) return;
+  const key = control.dataset.scanFineRotate;
+  scanFineRotations[key] = Number(control.value) || 0;
+  const value = control.parentElement.querySelector("span"); if (value) value.textContent = scanFineRotations[key] + "°";
+  const preview = control.closest(".scan-preview")?.querySelector("img");
+  if (preview) preview.style.transform = `rotate(${scanFineRotations[key]}deg)`;
+});
+$("#runOCR").addEventListener("click", runPaperOCR);
+$("#useScansOnly").addEventListener("click", () => {
+  const originals = ["front", "back"].filter(key => scanFiles[key]).map(key => scanFiles[key]);
+  if (!originals.length) { notify("Ajoute au moins une photographie."); return; }
+  $("#scannerDialog").close();
+  openPlantDialog();
+  pendingPaperScans = originals;
+  $("#formTitle").textContent = "Créer une fiche depuis les photos";
+  const note = document.createElement("p");
+  note.id = "ocrReviewNote"; note.className = "form-note";
+  note.textContent = "Les photographies originales sont jointes à la fiche. Tu peux saisir les informations manuellement, sans OCR ni connexion Internet.";
+  $("#formTitle").parentElement.appendChild(note);
+});
+$("#closeScanner").addEventListener("click",()=>$("#scannerDialog").close());
+$("#cancelScanner").addEventListener("click",()=>$("#scannerDialog").close());
 $("#plantForm").addEventListener("submit", savePlant);
 $("#closeDialog").addEventListener("click", () => $("#plantDialog").close());
 $("#cancelDialog").addEventListener("click", () => $("#plantDialog").close());

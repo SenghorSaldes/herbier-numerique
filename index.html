@@ -24,7 +24,10 @@
         <p class="eyebrow">TON HERBIER PERSONNEL</p>
         <h1>La botanique<br><em>à portée de main.</em></h1>
         <p class="hero-copy">Archive tes observations, enrichis tes fiches et entraîne ta mémoire botanique.</p>
-        <button class="primary-button" data-action="new-plant">＋ Ajouter une plante</button>
+        <div class="hero-actions">
+          <button class="primary-button" data-action="new-plant">＋ Saisie manuelle</button>
+          <button class="secondary-button scan-launch" data-action="scan-plant">▧ Numériser une fiche papier</button>
+        </div>
       </div>
       <div class="stats-grid">
         <article class="stat-card"><span class="stat-number" id="plantCount">0</span><span class="stat-label">Plantes</span></article>
@@ -43,7 +46,7 @@
     <section id="collectionView" class="view">
       <div class="page-heading"><p class="eyebrow">ARCHIVES BOTANIQUES</p><h1>Ma collection</h1><p class="muted">Toutes tes fiches, réunies au même endroit.</p></div>
       <label class="search-wrap"><span>⌕</span><input id="searchInput" type="search" placeholder="Rechercher une plante, une famille…"></label>
-      <div class="toolbar"><span id="collectionCount" class="muted">0 plante</span><button class="primary-button small" data-action="new-plant">＋ Ajouter</button></div>
+      <div class="toolbar"><span id="collectionCount" class="muted">0 plante</span><div class="toolbar-actions"><button class="secondary-button small" data-action="scan-plant">▧ Scanner</button><button class="primary-button small" data-action="new-plant">＋ Ajouter</button></div></div>
       <div id="plantGrid" class="plant-grid empty-state"><p>Aucune plante enregistrée pour le moment.</p></div>
     </section>
 
@@ -77,7 +80,30 @@
         <label class="field-label">Couleur<input id="color" maxlength="80" placeholder="Ex. : Jaune"></label>
       </div>
       <label class="field-label">Description<textarea id="description" rows="3" maxlength="1500" placeholder="Description générale, critères d'identification…"></textarea></label>
-      <label class="field-label">Autres caractéristiques<textarea id="features" rows="3" maxlength="1500" placeholder="Feuilles, tige, fruits, taille, usages…"></textarea></label>
+      <label class="field-label">Autres caractéristiques<textarea id="features" rows="3" maxlength="1500" placeholder="Critères complémentaires, sélections et observations…"></textarea></label>
+      <details class="botanical-extra" open>
+        <summary>Informations botaniques complémentaires</summary>
+        <div class="two-fields">
+          <label class="field-label">Origine géographique<input id="geographicOrigin"></label>
+          <label class="field-label">Type de sol<input id="soilType"></label>
+          <label class="field-label">pH<input id="soilPH" inputmode="decimal" placeholder="Ex. : 6,5"></label>
+          <label class="field-label">Exposition<input id="exposure" placeholder="Soleil, mi-ombre…"></label>
+          <label class="field-label">Rusticité<input id="hardiness" placeholder="Ex. : -15 °C"></label>
+          <label class="field-label">Vitesse de croissance<input id="growthRate"></label>
+          <label class="field-label">Mode de multiplication<input id="propagation"></label>
+          <label class="field-label">Hauteur minimale<input id="heightMin" placeholder="En cm ou m"></label>
+          <label class="field-label">Hauteur maximale<input id="heightMax" placeholder="En cm ou m"></label>
+          <label class="field-label">Port<input id="plantHabit"></label>
+          <label class="field-label">Type de feuillage<input id="foliageType"></label>
+          <label class="field-label">Forme du feuillage<input id="foliageShape"></label>
+          <label class="field-label">Couleur du feuillage<input id="foliageColor"></label>
+          <label class="field-label">Couleur des fleurs<input id="flowerColor"></label>
+          <label class="field-label">Fruits<input id="fruits"></label>
+          <label class="field-label">Utilisation horticole<input id="horticulturalUse"></label>
+        </div>
+        <label class="field-label">Entretien<textarea id="maintenance" rows="2"></textarea></label>
+        <label class="field-label">Mois de floraison (séparés par des virgules)<input id="floweringMonths" placeholder="Ex. : avril, mai, juin"></label>
+      </details>
       <label class="field-label">Photos <span class="muted">(plusieurs possibles)</span><input id="photos" type="file" accept="image/*" capture="environment" multiple></label>
       <div id="photoPreviews" class="photo-previews"></div>
       <p class="form-note">Les données et les photos restent enregistrées sur cet appareil. Pense à exporter une sauvegarde de temps en temps.</p>
@@ -85,6 +111,25 @@
     </form>
   </dialog>
 
+
+  <dialog id="scannerDialog" class="plant-dialog scanner-dialog">
+    <div class="scanner-content">
+      <div class="dialog-header"><div><p class="eyebrow">IMPORT DE FICHES PAPIER</p><h2>Numériser une plante</h2></div><button type="button" class="close-button" id="closeScanner" aria-label="Fermer">×</button></div>
+      <p class="muted">Ajoute les deux faces de ta fiche ou importe des images. Les originaux seront conservés avec la plante. Tu peux corriger l'orientation, le cadrage et le contraste avant l'analyse.</p>
+      <div class="two-fields scan-inputs">
+        <label class="field-label">1. Fiche d'identification<input id="scanFront" type="file" accept="image/*" capture="environment"></label>
+        <label class="field-label">2. Fiche descriptive<input id="scanBack" type="file" accept="image/*" capture="environment"></label>
+      </div>
+      <div id="scanPreviews" class="scan-previews"></div>
+      <div class="scan-tools">
+        <button type="button" class="secondary-button" data-scan-rotate="front">↻ Tourner face 1</button>
+        <button type="button" class="secondary-button" data-scan-rotate="back">↻ Tourner face 2</button>
+      </div>
+      <p class="form-note">Conseil : photographie la feuille à plat, bien éclairée, sans ombre. L'OCR local vise surtout le texte imprimé : l'écriture manuscrite peut être ignorée ou mal reconnue. Une première connexion est nécessaire pour télécharger le moteur et le modèle français.</p>
+      <div id="ocrStatus" class="ocr-status" role="status">L'OCR français est chargé à la demande. Une connexion est nécessaire au premier chargement de son moteur.</div>
+      <div class="dialog-actions scan-dialog-actions"><button type="button" class="secondary-button" id="cancelScanner">Annuler</button><button type="button" class="secondary-button" id="useScansOnly">Joindre sans OCR</button><button type="button" class="primary-button" id="runOCR">Analyser les fiches</button></div>
+    </div>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="app.js"></script>
 </body>

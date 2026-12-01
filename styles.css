@@ -29,3 +29,25 @@ main{max-width:980px;margin:0 auto;padding:24px 22px 40px}
 .hidden{display:none!important}
 @media(max-width:650px){main{padding:17px 15px 30px}.hero{padding:31px 24px;min-height:280px}.hero:after{right:-12px;font-size:210px}.stats-grid{gap:8px}.stat-card{padding:13px}.stat-number{font-size:25px}.plant-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.plant-card img,.plant-placeholder{height:135px}.quiz-launch-grid{gap:9px}.quiz-card{padding:15px;min-height:155px}.quiz-card strong{font-size:17px}.page-heading h1{font-size:38px}}
 @media(max-width:380px){.two-fields{grid-template-columns:1fr}.hero h1{font-size:37px}.stats-grid{grid-template-columns:repeat(3,1fr)}}
+
+/* Ajouts scanner et champs botaniques */
+.hero-actions{display:flex;gap:10px;flex-wrap:wrap;position:relative;z-index:1}
+.hero .scan-launch{background:rgba(255,255,255,.13);color:#fff;border:1px solid rgba(255,255,255,.3)}
+.toolbar-actions{display:flex;gap:7px;flex-wrap:wrap}
+.botanical-extra{border:1px solid var(--line);border-radius:13px;padding:12px 14px;margin:17px 0;background:#fbfcf8}
+.botanical-extra summary{font-weight:700;color:var(--forest);font-size:13px;cursor:pointer;padding:4px}
+.botanical-extra .two-fields{margin-top:8px;gap:0 12px}
+.scanner-dialog{width:min(720px,calc(100% - 20px))}
+.scanner-content{padding:24px;max-height:90dvh;overflow:auto}
+.scan-previews{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.scan-preview{background:#f1f4ee;border:1px solid var(--line);border-radius:13px;padding:10px;min-width:0}
+.scan-preview strong,.scan-preview small{display:block;font-size:11px;color:var(--forest);margin-bottom:7px}
+.scan-preview img{display:block;width:100%;height:220px;object-fit:contain;background:#e6e9e3;border-radius:8px}
+.scan-preview small{margin:7px 0 0;color:var(--muted)}
+.scan-tools{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.ocr-status{background:#f0f4ed;border-left:3px solid #8da78f;border-radius:7px;padding:11px 13px;font-size:12px;line-height:1.5;color:#526258;margin:14px 0}
+@media(max-width:520px){.hero-actions{align-items:stretch;flex-direction:column}.hero-actions button{width:100%}.scan-previews{grid-template-columns:1fr}.scan-preview img{height:250px}.scanner-content{padding:18px}.toolbar-actions{gap:5px}}
+
+.crop-controls{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;margin-top:8px}.crop-control,.fine-rotation{display:grid;grid-template-columns:48px 1fr 35px;align-items:center;gap:5px;font-size:10px;color:var(--muted)}.crop-control input,.fine-rotation input{width:100%;min-width:0;accent-color:var(--forest)}.fine-rotation{grid-template-columns:1fr 1.5fr 35px;margin-top:8px}.scan-preview img{transition:clip-path .08s,transform .08s}
+
+.scan-dialog-actions{flex-wrap:wrap}.scan-dialog-actions button{flex:1 1 auto}
