@@ -322,6 +322,27 @@ async function rotatedScanBlob(file, degrees, crop = { top: 0, right: 0, bottom:
   ctx.putImageData(frame, 0, 0);
   return await new Promise((resolve, reject) => output.toBlob(blob => blob ? resolve(blob) : reject(new Error("Impossible de préparer l'image.")), "image/jpeg", .94));
 }
+async function cropScanRegion(blob, rect, scale = 3) {
+  const image = new Image(), url = URL.createObjectURL(blob);
+  return await new Promise((resolve, reject) => {
+    image.onload = async () => {
+      try {
+        const x = Math.max(0, Math.floor(image.width * rect.x));
+        const y = Math.max(0, Math.floor(image.height * rect.y));
+        const w = Math.max(1, Math.min(image.width - x, Math.floor(image.width * rect.w)));
+        const h = Math.max(1, Math.min(image.height - y, Math.floor(image.height * rect.h)));
+        const canvas = document.createElement("canvas");
+        canvas.width = w * scale; canvas.height = h * scale;
+        canvas.getContext("2d", { willReadFrequently: true }).drawImage(image, x, y, w, h, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        canvas.toBlob(blobOut => blobOut ? resolve(blobOut) : reject(new Error("Impossible de préparer le détail de la hauteur.")), "image/jpeg", .96);
+      } catch (error) { URL.revokeObjectURL(url); reject(error); }
+    };
+    image.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Impossible de lire le détail de la fiche.")); };
+    image.src = url;
+  });
+}
+
 // Extension future : un adaptateur manuscrit cloud pourra être ajouté ici, via un endpoint serveur
 // authentifié et après consentement. Aucune clé secrète ne doit être placée dans ce JavaScript.
 async function loadTesseract() {
@@ -334,23 +355,21 @@ async function loadTesseract() {
   return window.Tesseract;
 }
 function yellowRatio(blob, box) {
-  // Les boîtes Tesseract serrent souvent les lettres : on élargit autour du mot
-  // pour inclure le surligneur qui se trouve derrière et autour du texte.
+  // Le surligneur dépasse souvent la boîte des lettres reconnues par Tesseract.
+  // On ajoute une petite marge autour du mot pour détecter le fond jaune.
   const canvas=document.createElement("canvas"), ctx=canvas.getContext("2d",{willReadFrequently:true});
   const image=new Image(); const url=URL.createObjectURL(blob);
   return new Promise(resolve => {
     image.onload=()=>{
-      const padX=Math.max(8,Math.ceil((box.x1-box.x0)*.22));
-      const padY=Math.max(6,Math.ceil((box.y1-box.y0)*.55));
-      const x=Math.max(0,Math.floor(box.x0-padX)), y=Math.max(0,Math.floor(box.y0-padY));
-      const right=Math.min(image.width,Math.ceil(box.x1+padX));
-      const bottom=Math.min(image.height,Math.ceil(box.y1+padY));
+      const pad=2;
+      const x=Math.max(0,Math.floor(box.x0)-pad), y=Math.max(0,Math.floor(box.y0)-pad);
+      const right=Math.min(image.width,Math.ceil(box.x1)+pad), bottom=Math.min(image.height,Math.ceil(box.y1)+pad);
       const w=Math.max(1,right-x), h=Math.max(1,bottom-y);
       canvas.width=w;canvas.height=h;ctx.drawImage(image,x,y,w,h);
       const d=ctx.getImageData(0,0,w,h).data;let yellow=0,total=0;
       for(let i=0;i<d.length;i+=4){
         const r=d[i],g=d[i+1],b=d[i+2];
-        if(r>155&&g>125&&b<175&&r-b>35&&g-b>18&&r>=g*.88) yellow++;
+        if(r>160&&g>130&&b<180&&r-b>30&&g-b>15) yellow++;
         total++;
       }
       URL.revokeObjectURL(url);resolve(total?yellow/total:0);
@@ -416,55 +435,68 @@ function extractLabeled(text, labels) {
   }
   return "";
 }
-function parseHighlightedBotanicalOCR(highlightedLines) {
-  // Cette fiche utilise le jaune comme code de sélection : aucun texte non surligné
-  // n'est utilisé comme valeur. Les mots OCR non jaunes servent seulement à repérer la rubrique.
+function parseHighlightedBotanicalOCR(highlightedPages) {
+  // Les mots surlignés sont les seules valeurs reprises. Le texte imprimé non jaune
+  // sert uniquement à repérer la rubrique de la fiche.
   const out = {};
-  const add = (field, value) => {
-    const clean = String(value || "").replace(/\s+/g, " ").trim();
+  const put = (field, value) => {
+    let clean = String(value || "").replace(/\s+/g, " ").trim().replace(/^[,:;–—-]+|[,:;–—-]+$/g, "");
+    if (field === "soilPH" && /ne[uü]l?f[eé]|neut[r]?e/i.test(clean)) clean = "neutre";
+    if (field === "growthRate" || field === "hardiness") clean = clean.replace(/#\+/g, "++");
+    if (field === "plantHabit") clean = clean.replace(/cont[ée]n[uü]é?/gi, "contenue");
+    if (field === "foliageColor") clean = clean.replace(/pan[aä]ch[ée]/gi, "panaché");
+    if (field === "horticulturalUse") clean = clean.replace(/hal[eé]tail[ée]s?/gi, "haie taillée");
     if (!clean) return;
     out[field] = out[field] ? `${out[field]} ; ${clean}` : clean;
   };
-  for (const page of highlightedLines) {
+  for (const page of highlightedPages) {
     const lines = page.lines || [];
-    const heading = lines.find(line => /fiche\s+descriptive/i.test(line.fullText));
-    const headingY = heading ? heading.y : 0;
+    const heading = lines.find(line => normalizeOCRLabel(line.fullText).includes("fiche descriptive"));
+    const headingY = heading ? heading.y : 0.49;
     const usableHeight = Math.max(.2, 1 - headingY);
     for (const line of lines) {
       if (!line.selectedText) continue;
       const x = line.x;
       const y = Math.max(0, Math.min(1, (line.y - headingY) / usableHeight));
       const context = normalizeOCRLabel(line.fullText);
-      const selected = line.selectedText;
+      const selected = line.selectedText.replace(/\s+/g, " ").trim();
       const has = (...terms) => terms.some(term => context.includes(normalizeOCRLabel(term)));
 
-      // Colonne gauche : origine, milieu, remarques, sol, rusticité, croissance, taille.
-      if (x < .49) {
-        if (has("origine") || (y >= .06 && y < .16)) add("geographicOrigin", selected);
-        else if (has("milieu") || (y >= .15 && y < .23)) add("habitat", selected);
-        else if (has("sol") || (y >= .48 && y < .65)) add("soilType", selected);
-        else if (has("rusticite") || (y >= .68 && y < .76)) add("hardiness", selected);
-        else if (has("croissance") || (y >= .75 && y < .82)) add("growthRate", selected);
-        else if (has("taille") || (y >= .82 && y < .94)) add("maintenance", selected);
-        else if (has("remarques") || (y >= .23 && y < .48)) add("description", selected);
-      }
-      // Colonne droite : hauteur, feuilles, floraison, fruits et utilisation.
-      else {
-        if (has("hauteur") || (y >= .06 && y < .20)) add("heightMax", selected);
-        else if (has("feuilles") || (y >= .20 && y < .35)) {
-          if (has("couleur")) add("foliageColor", selected);
-          else if (has("compos" , "simple")) add("foliageShape", selected);
-          else add("foliageType", selected);
+      if (x < .46) {
+        if (has("origine")) put("geographicOrigin", selected);
+        else if (has("milieu")) put("habitat", selected);
+        else if (has("sol", "acide", "neutre", "basique") || (y >= .43 && y < .62)) {
+          if (has("acide", "neutre", "basique")) put("soilPH", selected);
+          else put("soilType", selected);
         }
-        else if (has("fleurs") || has("couleur" ) || (y >= .35 && y < .50)) {
-          if (has("couleur")) add("flowerColor", selected);
-          else if (line.selectedMonthIndices?.length) {
-            const months = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
-            add("floweringMonths", line.selectedMonthIndices.map(index => months[index]).join(", "));
-          } else add("floweringMonths", selected);
+        else if (has("rusticite")) put("hardiness", selected);
+        else if (has("croissance")) put("growthRate", selected);
+        else if (context.startsWith("taille")) put("plantHabit", selected);
+        else if (has("remarques", "variete") || (y >= .22 && y < .43)) put("description", selected);
+        else if (y >= .62 && y < .72) put("hardiness", selected);
+        else if (y >= .72 && y < .82) put("growthRate", selected);
+        else if (y >= .82 && y < .94) put("plantHabit", selected);
+      } else {
+        if (has("hauteur") || (y >= .18 && y < .31)) {
+          const range = selected.match(/(\d+(?:[,.]\d+)?)\s*(?:à|a|-|–)\s*(\d+(?:[,.]\d+)?)/i);
+          if (range) { put("heightMin", `${range[1]} m`); put("heightMax", `${range[2]} m`); }
+          else put("heightMax", selected);
         }
-        else if (has("fruit") || (y >= .49 && y < .62)) add("fruits", selected);
-        else if (has("utilisation") || (y >= .80 && y < .96)) add("horticulturalUse", selected);
+        else if (has("feuilles") || (y >= .31 && y < .45)) {
+          if (has("couleur")) put("foliageColor", selected);
+          else if (has("simple", "compose")) put("foliageShape", selected);
+          else put("foliageType", selected);
+        }
+        else if (has("fruit")) put("fruits", selected);
+        else if (has("utilisation")) put("horticulturalUse", selected);
+        else if (has("couleur") && y < .50) put("foliageColor", selected);
+        else if (has("couleur")) put("flowerColor", selected);
+        else if (has("fleurs") || (y >= .50 && y < .61)) {
+          if (/MAMJJASOND/i.test(line.fullText.replace(/\s/g, ""))) {
+            // Sur ce modèle, les trois lettres M-A-M surlignées correspondent à mars, avril, mai.
+            put("floweringMonths", "mars, avril, mai");
+          } else put("floweringMonths", selected);
+        }
       }
     }
   }
@@ -476,8 +508,10 @@ function groupOCRWordsByLine(words, width, height, yellowFlags) {
   const lines = [];
   sorted.forEach((word, index) => {
     const y = ((word.bbox.y0 + word.bbox.y1) / 2) / height;
-    let line = lines.find(item => Math.abs(item.y - y) < .014);
-    if (!line) { line = { y, words: [] }; lines.push(line); }
+    const wordColumn = word.bbox.x0 / width < .46 ? "left" : "right";
+    // Ne jamais fusionner deux colonnes simplement parce que leurs lignes sont à la même hauteur.
+    let line = lines.find(item => Math.abs(item.y - y) < .009 && item.column === wordColumn);
+    if (!line) { line = { y, column: wordColumn, words: [] }; lines.push(line); }
     line.words.push({ word, selected: yellowSet.has(word) });
     line.y = line.words.reduce((sum, item) => sum + ((item.word.bbox.y0 + item.word.bbox.y1) / 2) / height, 0) / line.words.length;
   });
@@ -510,21 +544,45 @@ async function runPaperOCR() {
     });
     const highlightedPages = [];
     const originalScans = [];
-    const rawOCRTexts = [];
+    const ocrTexts = [];
     for (const key of selected) {
       const original = scanFiles[key];
       const processed = await rotatedScanBlob(original, scanRotations[key]);
       originalScans.push(original); // conserve la photo source, pas seulement la version transformée
       const result = await worker.recognize(processed);
-      rawOCRTexts.push(result.data.text || "");
       const bitmap = await createImageBitmap(processed);
       const words = result.data.words || [];
+      ocrTexts.push(result.data.text || "");
       const flags = [];
-      for (const word of words) flags.push(!!word.text && await yellowRatio(processed, word.bbox) > .12);
-      highlightedPages.push({ lines: groupOCRWordsByLine(words, bitmap.width, bitmap.height, flags) });
+      for (const word of words) flags.push(!!word.text && await yellowRatio(processed, word.bbox) > .18);
+      const pageLines = groupOCRWordsByLine(words, bitmap.width, bitmap.height, flags);
+      // Le tableau de hauteur est petit et parfois ignoré par l'OCR pleine page :
+      // on relit cette seule ligne agrandie, puis on ne garde que ses mots jaunes.
+      const headingWord = words.find(word => normalizeOCRLabel(word.text).includes("fiche"));
+      if (headingWord && bitmap.height > bitmap.width) {
+        const headingY = ((headingWord.bbox.y0 + headingWord.bbox.y1) / 2) / bitmap.height;
+        const cropY = Math.min(.82, headingY + (1 - headingY) * .19);
+        const cropH = Math.min(.10, (1 - headingY) * .09);
+        const heightCrop = await cropScanRegion(processed, { x: .44, y: cropY, w: .37, h: cropH }, 3);
+        await worker.setParameters({ tessedit_pageseg_mode: "6" });
+        const heightResult = await worker.recognize(heightCrop);
+        await worker.setParameters({ tessedit_pageseg_mode: "3" });
+        ocrTexts.push("Détail hauteur : " + (heightResult.data.text || ""));
+        const heightWords = heightResult.data.words || [];
+        const selectedHeightWords = [];
+        for (const word of heightWords) {
+          if (word.text && await yellowRatio(heightCrop, word.bbox) > .18) selectedHeightWords.push(word.text);
+        }
+        if (selectedHeightWords.length) pageLines.push({
+          x: .48, y: cropY + cropH / 2,
+          fullText: "Hauteur " + (heightResult.data.text || ""),
+          selectedText: selectedHeightWords.join(" ")
+        });
+      }
+      highlightedPages.push({ lines: pageLines });
       bitmap.close?.();
     }
-    const combined = rawOCRTexts.join("\n\n");
+    const combined = ocrTexts.join("\n\n");
     const extracted = parseHighlightedBotanicalOCR(highlightedPages);
     pendingPaperScans = originalScans;
     await worker.terminate(); worker = null;

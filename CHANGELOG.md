@@ -63,7 +63,10 @@
 - Version du cache PWA portée à v8 et vérification de mise à jour du service worker au démarrage.
 
 
-## v9 — Fiabilisation de l'analyse OCR
-- Correction de la variable du texte OCR brut, qui interrompait la fin du traitement.
-- Détection du surlignage jaune élargie autour des mots pour mieux inclure le fond surligné.
-- Incrément de la version du cache PWA.
+## Scanner OCR v11
+- Détection du surlignage jaune élargie autour des mots OCR pour inclure le fond surligné.
+- Séparation des colonnes gauche et droite pendant le regroupement des mots.
+- Association corrigée des champs de sol, pH, feuillage, floraison, fruits, rusticité, croissance et port.
+- Reconnaissance des mois de floraison sur le modèle de fiche fourni.
+- Deuxième lecture agrandie de la ligne « Hauteur » pour récupérer les valeurs surlignées.
+- Correction de la variable du texte OCR brut affiché après analyse.
