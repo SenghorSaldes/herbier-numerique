@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#244b3b">
+  <meta name="description" content="Herbarium — ton herbier personnel et tes révisions botaniques.">
+  <title>Herbarium</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Herbarium accueil">
+      <span class="brand-mark">❧</span><span>Herbarium</span>
+    </a>
+    <button id="installBtn" class="icon-button hidden" type="button" title="Installer l'application">⇩</button>
+  </header>
+
+  <main>
+    <section id="homeView" class="view active">
+      <div class="hero">
+        <p class="eyebrow">TON HERBIER PERSONNEL</p>
+        <h1>La botanique<br><em>à portée de main.</em></h1>
+        <p class="hero-copy">Archive tes observations, enrichis tes fiches et entraîne ta mémoire botanique.</p>
+        <button class="primary-button" data-action="new-plant">＋ Ajouter une plante</button>
+      </div>
+      <div class="stats-grid">
+        <article class="stat-card"><span class="stat-number" id="plantCount">0</span><span class="stat-label">Plantes</span></article>
+        <article class="stat-card"><span class="stat-number" id="familyCount">0</span><span class="stat-label">Familles</span></article>
+        <article class="stat-card"><span class="stat-number" id="quizCount">0</span><span class="stat-label">Réponses justes</span></article>
+      </div>
+      <div class="section-heading"><div><p class="eyebrow">REPRENDRE</p><h2>Réviser</h2></div></div>
+      <div class="quiz-launch-grid">
+        <button class="quiz-card photo-card" data-action="start-photo"><span class="quiz-icon">◎</span><strong>Reconnaissance</strong><small>Retrouver le nom à partir d'une photo</small><span class="card-arrow">→</span></button>
+        <button class="quiz-card truefalse-card" data-action="start-tf"><span class="quiz-icon">↔</span><strong>Vrai ou faux</strong><small>Tester tes connaissances botaniques</small><span class="card-arrow">→</span></button>
+      </div>
+      <div class="section-heading"><div><p class="eyebrow">TA COLLECTION</p><h2>Ajouts récents</h2></div><button class="text-button" data-action="collection">Tout voir →</button></div>
+      <div id="recentPlants" class="plant-grid empty-state"><p>Ton herbier est encore vide. Ajoute ta première plante pour commencer.</p></div>
+    </section>
+
+    <section id="collectionView" class="view">
+      <div class="page-heading"><p class="eyebrow">ARCHIVES BOTANIQUES</p><h1>Ma collection</h1><p class="muted">Toutes tes fiches, réunies au même endroit.</p></div>
+      <label class="search-wrap"><span>⌕</span><input id="searchInput" type="search" placeholder="Rechercher une plante, une famille…"></label>
+      <div class="toolbar"><span id="collectionCount" class="muted">0 plante</span><button class="primary-button small" data-action="new-plant">＋ Ajouter</button></div>
+      <div id="plantGrid" class="plant-grid empty-state"><p>Aucune plante enregistrée pour le moment.</p></div>
+    </section>
+
+    <section id="quizView" class="view">
+      <div class="page-heading"><p class="eyebrow">ENTRAÎNEMENT</p><h1 id="quizTitle">Révisions</h1><p class="muted" id="quizSubtitle">Progresse à ton rythme.</p></div>
+      <div id="quizArea"></div>
+    </section>
+
+    <section id="detailView" class="view">
+      <div id="plantDetail"></div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="Navigation principale">
+    <button class="nav-item active" data-view="homeView"><span>⌂</span>Accueil</button>
+    <button class="nav-item" data-view="collectionView"><span>▤</span>Collection</button>
+    <button class="nav-item" data-view="quizView"><span>✳</span>Réviser</button>
+  </nav>
+
+  <dialog id="plantDialog" class="plant-dialog">
+    <form id="plantForm" method="dialog">
+      <div class="dialog-header"><div><p class="eyebrow">HERBIER PERSONNEL</p><h2 id="formTitle">Nouvelle plante</h2></div><button type="button" class="close-button" id="closeDialog" aria-label="Fermer">×</button></div>
+      <input type="hidden" id="plantId">
+      <label class="field-label">Nom commun *<input id="commonName" required maxlength="100" placeholder="Ex. : Achillée millefeuille"></label>
+      <label class="field-label">Nom scientifique<input id="scientificName" maxlength="120" placeholder="Ex. : Achillea millefolium"></label>
+      <label class="field-label">Famille botanique<input id="family" maxlength="100" placeholder="Ex. : Asteraceae"></label>
+      <label class="field-label">Type de plante<select id="plantType"><option value="">Non renseigné</option><option>Plante sauvage</option><option>Plante ornementale</option><option>Arbre</option><option>Arbuste</option><option>Graminée</option><option>Autre</option></select></label>
+      <label class="field-label">Habitat / milieu<input id="habitat" maxlength="180" placeholder="Ex. : Prairies, bords de chemins…"></label>
+      <div class="two-fields">
+        <label class="field-label">Floraison<input id="flowering" maxlength="100" placeholder="Ex. : Mai à septembre"></label>
+        <label class="field-label">Couleur<input id="color" maxlength="80" placeholder="Ex. : Jaune"></label>
+      </div>
+      <label class="field-label">Description<textarea id="description" rows="3" maxlength="1500" placeholder="Description générale, critères d'identification…"></textarea></label>
+      <label class="field-label">Autres caractéristiques<textarea id="features" rows="3" maxlength="1500" placeholder="Feuilles, tige, fruits, taille, usages…"></textarea></label>
+      <label class="field-label">Photos <span class="muted">(plusieurs possibles)</span><input id="photos" type="file" accept="image/*" capture="environment" multiple></label>
+      <div id="photoPreviews" class="photo-previews"></div>
+      <p class="form-note">Les données et les photos restent enregistrées sur cet appareil. Pense à exporter une sauvegarde de temps en temps.</p>
+      <div class="dialog-actions"><button type="button" class="secondary-button" id="cancelDialog">Annuler</button><button type="submit" class="primary-button">Enregistrer la fiche</button></div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
