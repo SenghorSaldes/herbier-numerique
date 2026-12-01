@@ -84,3 +84,11 @@
 - Normalisation des choix reconnus vers les libellés de la liste, sans modifier les champs libres.
 - Actualisation du cache PWA (`herbarium-static-v13`).
 
+
+
+## Classement botanique par grandes catégories
+- Ajout d'une grande catégorie indépendante du champ historique « Type de plante » : arbres, arbustes, grimpantes, herbacées, graminées, fougères, aquatiques, succulentes et autres végétaux.
+- Ajout de filtres visuels avec le nombre de fiches par catégorie dans la collection.
+- Affichage de la catégorie sur les cartes et dans le détail des fiches.
+- Les fiches existantes restent intactes et apparaissent dans « À classer » jusqu'à leur classement manuel.
+- Aucun changement de structure IndexedDB ; cache PWA incrémenté en v14.

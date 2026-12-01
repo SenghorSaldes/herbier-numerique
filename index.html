@@ -47,6 +47,7 @@
       <div class="page-heading"><p class="eyebrow">ARCHIVES BOTANIQUES</p><h1>Ma collection</h1><p class="muted">Toutes tes fiches, réunies au même endroit.</p></div>
       <label class="search-wrap"><span>⌕</span><input id="searchInput" type="search" placeholder="Rechercher une plante, une famille…"></label>
       <div class="toolbar"><span id="collectionCount" class="muted">0 plante</span><div class="toolbar-actions"><button class="secondary-button small" data-action="scan-plant">▧ Scanner</button><button class="primary-button small" data-action="new-plant">＋ Ajouter</button></div></div>
+      <div id="categoryFilters" class="category-filters" aria-label="Filtrer par catégorie"></div>
       <div id="plantGrid" class="plant-grid empty-state"><p>Aucune plante enregistrée pour le moment.</p></div>
     </section>
 
@@ -73,6 +74,7 @@
       <label class="field-label">Nom commun *<input id="commonName" required maxlength="100" placeholder="Ex. : Achillée millefeuille"></label>
       <label class="field-label">Nom scientifique<input id="scientificName" maxlength="120" placeholder="Ex. : Achillea millefolium"></label>
       <label class="field-label">Famille botanique<input id="family" maxlength="100" placeholder="Ex. : Asteraceae"></label>
+      <label class="field-label">Grande catégorie<select id="plantCategory"><option value="">À classer</option><option value="tree">Arbres</option><option value="shrub">Arbustes et sous-arbrisseaux</option><option value="climber">Plantes grimpantes et lianes</option><option value="herbaceous">Plantes herbacées</option><option value="grass">Graminées et plantes assimilées</option><option value="fern">Fougères et plantes apparentées</option><option value="aquatic">Plantes aquatiques et semi-aquatiques</option><option value="succulent">Plantes succulentes</option><option value="other">Autres végétaux</option></select></label>
       <label class="field-label">Type de plante<select id="plantType"><option value="">Non renseigné</option><option>Plante sauvage</option><option>Plante ornementale</option><option>Arbre</option><option>Arbuste</option><option>Graminée</option><option>Autre</option></select></label>
       <label class="field-label">Habitat / milieu<input id="habitat" maxlength="180" placeholder="Ex. : Prairies, bords de chemins…" data-multi-select="true"></label>
       <div class="two-fields">

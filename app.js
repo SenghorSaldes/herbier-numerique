@@ -2,6 +2,7 @@ const DB_NAME = "herbarium-db";
 const DB_VERSION = 2;
 let db;
 let plants = [];
+let activeCategoryFilter = "all";
 let currentPhotos = [];
 let pendingPaperScans = [];
 let scanFiles = { front: null, back: null };
@@ -16,6 +17,21 @@ const EXTRA_FIELDS = ["geographicOrigin","soilType","soilPH","exposure","hardine
 
 // Champs à sélection multiple : les valeurs restent stockées comme du texte
 // (séparées par des points-virgules) pour préserver la compatibilité IndexedDB.
+
+const PLANT_CATEGORIES = [
+  { id: "tree", label: "Arbres", icon: "🌳" },
+  { id: "shrub", label: "Arbustes", icon: "🌿" },
+  { id: "climber", label: "Grimpantes", icon: "🍃" },
+  { id: "herbaceous", label: "Herbacées", icon: "🌼" },
+  { id: "grass", label: "Graminées", icon: "🌾" },
+  { id: "fern", label: "Fougères", icon: "🌱" },
+  { id: "aquatic", label: "Aquatiques", icon: "🪷" },
+  { id: "succulent", label: "Succulentes", icon: "🌵" },
+  { id: "other", label: "Autres", icon: "🍀" },
+  { id: "uncategorized", label: "À classer", icon: "📁" }
+];
+function categoryLabel(id) { return PLANT_CATEGORIES.find(category => category.id === id)?.label || "À classer"; }
+
 const MULTI_SELECT_OPTIONS = {
   habitat: ["Prairie", "Pelouse", "Forêt", "Lisière forestière", "Haie", "Friche", "Zone humide", "Marais", "Mare", "Cours d’eau", "Bord de chemin", "Dune", "Littoral", "Milieu rocheux", "Milieu aquatique", "Culture", "Jardin"],
   color: ["Blanc", "Crème", "Jaune", "Orange", "Rose", "Rouge", "Violet", "Bleu", "Vert", "Brun", "Noir", "Multicolore"],
@@ -241,7 +257,7 @@ function plantCard(plant) {
     ${image ? `<img src="${imageURL(image)}" alt="${escapeHTML(plant.commonName)}">` : `<div class="plant-placeholder">❧</div>`}
     <div class="plant-card-body"><h3>${escapeHTML(plant.commonName)}</h3>
     <div class="latin">${escapeHTML(plant.scientificName || "Nom scientifique non renseigné")}</div>
-    ${plant.family ? `<span class="family-tag">${escapeHTML(plant.family)}</span>` : ""}</div></article>`;
+    ${plant.family ? `<span class="family-tag">${escapeHTML(plant.family)}</span>` : ""}<span class="category-tag">${escapeHTML(categoryLabel(plant.category || "uncategorized"))}</span></div></article>`;
 }
 function renderStats() {
   $("#plantCount").textContent = plants.length;
@@ -255,15 +271,30 @@ function renderHome() {
   target.innerHTML = recent.length ? recent.map(plantCard).join("") : "<p>Ton herbier est encore vide. Ajoute ta première plante pour commencer.</p>";
   getSetting("quizCorrect").then(v => $("#quizCount").textContent = v?.value || 0);
 }
+function renderCategoryFilters() {
+  const target = $("#categoryFilters");
+  if (!target) return;
+  const counts = Object.fromEntries(PLANT_CATEGORIES.map(category => [category.id, plants.filter(plant => (plant.category || "uncategorized") === category.id).length]));
+  const total = plants.length;
+  target.innerHTML = `<button type="button" class="category-filter ${activeCategoryFilter === "all" ? "active" : ""}" data-category-filter="all"><span>🌿</span><strong>Toutes</strong><small>${total}</small></button>` +
+    PLANT_CATEGORIES.filter(category => counts[category.id] > 0 || category.id === "uncategorized").map(category =>
+      `<button type="button" class="category-filter ${activeCategoryFilter === category.id ? "active" : ""}" data-category-filter="${category.id}"><span>${category.icon}</span><strong>${category.label}</strong><small>${counts[category.id]}</small></button>`
+    ).join("");
+}
 function renderCollection() {
   const query = ($("#searchInput").value || "").trim().toLocaleLowerCase("fr");
-  const filtered = [...plants].filter(p => [p.commonName,p.scientificName,p.family,p.habitat,p.plantType,p.geographicOrigin,p.horticulturalUse].join(" ").toLocaleLowerCase("fr").includes(query))
-    .sort((a,b) => a.commonName.localeCompare(b.commonName, "fr"));
+  renderCategoryFilters();
+  const filtered = [...plants].filter(p => {
+    const categoryMatches = activeCategoryFilter === "all" || (p.category || "uncategorized") === activeCategoryFilter;
+    const textMatches = [p.commonName,p.scientificName,p.family,p.habitat,p.plantType,p.category ? categoryLabel(p.category) : "À classer",p.geographicOrigin,p.horticulturalUse].join(" ").toLocaleLowerCase("fr").includes(query);
+    return categoryMatches && textMatches;
+  }).sort((a,b) => a.commonName.localeCompare(b.commonName, "fr"));
   $("#collectionCount").textContent = `${filtered.length} plante${filtered.length > 1 ? "s" : ""}`;
   const grid = $("#plantGrid");
   grid.classList.toggle("empty-state", filtered.length === 0);
-  grid.innerHTML = filtered.length ? filtered.map(plantCard).join("") : `<p>${plants.length ? "Aucun résultat pour cette recherche." : "Aucune plante enregistrée pour le moment."}</p>`;
+  grid.innerHTML = filtered.length ? filtered.map(plantCard).join("") : `<p>${plants.length ? "Aucun résultat dans cette catégorie." : "Aucune plante enregistrée pour le moment."}</p>`;
 }
+
 async function refreshPlants() { plants = await getAllPlants(); renderHome(); if ($("#collectionView").classList.contains("active")) renderCollection(); }
 
 function openPlantDialog(plant = null) {
@@ -276,6 +307,7 @@ function openPlantDialog(plant = null) {
   $("#commonName").value = plant?.commonName || "";
   $("#scientificName").value = plant?.scientificName || "";
   $("#family").value = plant?.family || "";
+  $("#plantCategory").value = plant?.category || "";
   $("#plantType").value = plant?.plantType || "";
   $("#habitat").value = plant?.habitat || "";
   $("#flowering").value = plant?.flowering || "";
@@ -315,6 +347,7 @@ async function savePlant(event) {
     const plant = {
       ...(existing || {}),
       id, commonName, scientificName: $("#scientificName").value.trim(), family: $("#family").value.trim(),
+      category: $("#plantCategory").value || "uncategorized",
       plantType: $("#plantType").value, habitat: $("#habitat").value.trim(), flowering: $("#flowering").value.trim(),
       color: $("#color").value.trim(), description: $("#description").value.trim(), features: $("#features").value.trim(),
       ...Object.fromEntries(EXTRA_FIELDS.map(id => [id, $("#"+id)?.value.trim() || ""])),
@@ -334,7 +367,7 @@ function showPlantDetail(id) {
     <h1 class="detail-title">${escapeHTML(p.commonName)}</h1><p class="detail-latin">${escapeHTML(p.scientificName || "Nom scientifique non renseigné")}</p>
     <div class="detail-actions"><button class="primary-button small" data-edit-plant="${escapeHTML(p.id)}">Modifier</button><button class="secondary-button" data-delete-plant="${escapeHTML(p.id)}">Supprimer</button></div>
     ${photos ? `<div class="detail-photos">${photos}</div>` : ""}
-    ${detailSection("Famille",p.family)}${detailSection("Type",p.plantType)}${detailSection("Habitat / milieu",p.habitat)}
+    ${detailSection("Grande catégorie",categoryLabel(p.category || "uncategorized"))}${detailSection("Famille",p.family)}${detailSection("Type",p.plantType)}${detailSection("Habitat / milieu",p.habitat)}
     ${detailSection("Floraison",p.flowering)}${detailSection("Couleur",p.color)}${detailSection("Description",p.description)}
     ${detailSection("Autres caractéristiques",p.features)}
     ${EXTRA_FIELDS.map(id => detailSection(({geographicOrigin:"Origine géographique",soilType:"Type de sol",soilPH:"pH",exposure:"Exposition",hardiness:"Rusticité",growthRate:"Vitesse de croissance",propagation:"Mode de multiplication",maintenance:"Entretien",heightMin:"Hauteur minimale",heightMax:"Hauteur maximale",plantHabit:"Port",foliageType:"Type de feuillage",foliageShape:"Forme du feuillage",foliageColor:"Couleur du feuillage",flowerColor:"Couleur des fleurs",floweringMonths:"Mois de floraison",fruits:"Fruits",horticulturalUse:"Utilisation horticole"})[id],p[id])).join("")}
@@ -796,6 +829,12 @@ $("#closeDialog").addEventListener("click", () => $("#plantDialog").close());
 $("#cancelDialog").addEventListener("click", () => $("#plantDialog").close());
 $("#photos").addEventListener("change", renderPhotoPreviews);
 $("#searchInput").addEventListener("input", renderCollection);
+$("#categoryFilters").addEventListener("click", event => {
+  const button = event.target.closest("[data-category-filter]");
+  if (!button) return;
+  activeCategoryFilter = button.dataset.categoryFilter;
+  renderCollection();
+});
 
 window.addEventListener("beforeinstallprompt", event => {
   event.preventDefault(); deferredInstallPrompt = event; $("#installBtn").classList.remove("hidden");
