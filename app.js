@@ -275,10 +275,10 @@ function renderQuizEnd() {
 function openScanner() {
   scanFiles = { front: null, back: null }; scanRotations = { front: 0, back: 0 }; scanFineRotations = { front: 0, back: 0 };
   scanCrops = { front: { top: 0, right: 0, bottom: 0, left: 0 }, back: { top: 0, right: 0, bottom: 0, left: 0 } }; scanYellowTerms = [];
-  $("#scanFront").value = ""; $("#scanBack").value = "";
+  $("#scanFront").value = "";
   $("#scanPreviews").querySelectorAll("img").forEach(img => { if (img.src.startsWith("blob:")) URL.revokeObjectURL(img.src); });
   $("#scanPreviews").innerHTML = "";
-  $("#ocrStatus").textContent = "Ajoute une ou deux photographies. L'analyse ne remplit que les champs reconnus sans ambiguïté.";
+  $("#ocrStatus").textContent = "Ajoute une photo de ta fiche. Seules les informations surlignées en jaune seront proposées.";
   $("#scannerDialog").showModal();
 }
 function renderScanPreviews() {
@@ -286,7 +286,7 @@ function renderScanPreviews() {
   const cards = ["front", "back"].filter(k => scanFiles[k]).map(k => {
     const cropControls = Object.entries(labels).map(([edge, label]) => `
       <label class="crop-control">${label} <input type="range" min="0" max="20" step="1" value="${scanCrops[k][edge]}" data-scan-crop="${k}" data-crop-edge="${edge}"><span>${scanCrops[k][edge]}%</span></label>`).join("");
-    return `<div class="scan-preview"><strong>${k === "front" ? "Fiche d'identification" : "Fiche descriptive"}</strong>
+    return `<div class="scan-preview"><strong>Fiche botanique</strong>
       <img src="${imageURL(scanFiles[k])}" alt="Aperçu ${k}" style="clip-path:inset(${scanCrops[k].top}% ${scanCrops[k].right}% ${scanCrops[k].bottom}% ${scanCrops[k].left}%);transform:rotate(${scanFineRotations[k]}deg)">
       <small>Rotation : ${scanRotations[k]}° + ajustement fin ${scanFineRotations[k]}°</small>
       <label class="fine-rotation">Redresser légèrement <input type="range" min="-8" max="8" step="0.5" value="${scanFineRotations[k]}" data-scan-fine-rotate="${k}"><span>${scanFineRotations[k]}°</span></label>
@@ -485,8 +485,8 @@ function groupOCRWordsByLine(words, width, height, yellowFlags) {
   });
 }
 async function runPaperOCR() {
-  const selected = ["front", "back"].filter(key => scanFiles[key]);
-  if (!selected.length) { notify("Ajoute au moins une photographie."); return; }
+  const selected = scanFiles.front ? ["front"] : [];
+  if (!selected.length) { notify("Ajoute la photo de ta fiche."); return; }
   const button = $("#runOCR"); button.disabled = true;
   let worker = null;
   try {
@@ -574,7 +574,6 @@ document.addEventListener("click", async event => {
   if(remove !== undefined) { currentPhotos.splice(Number(remove),1); renderPhotoPreviews(); }
 });
 $("#scanFront").addEventListener("change",e=>{scanFiles.front=e.target.files[0]||null;renderScanPreviews();});
-$("#scanBack").addEventListener("change",e=>{scanFiles.back=e.target.files[0]||null;renderScanPreviews();});
 document.addEventListener("click", e => {
   const key = e.target.closest("[data-scan-rotate]")?.dataset.scanRotate;
   if (key && scanFiles[key]) { scanRotations[key] = (scanRotations[key] + 90) % 360; renderScanPreviews(); }
@@ -600,8 +599,8 @@ document.addEventListener("input", e => {
 });
 $("#runOCR").addEventListener("click", runPaperOCR);
 $("#useScansOnly").addEventListener("click", () => {
-  const originals = ["front", "back"].filter(key => scanFiles[key]).map(key => scanFiles[key]);
-  if (!originals.length) { notify("Ajoute au moins une photographie."); return; }
+  const originals = scanFiles.front ? [scanFiles.front] : [];
+  if (!originals.length) { notify("Ajoute la photo de ta fiche."); return; }
   $("#scannerDialog").close();
   openPlantDialog();
   pendingPaperScans = originals;

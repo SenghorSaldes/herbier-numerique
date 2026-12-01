@@ -115,20 +115,18 @@
   <dialog id="scannerDialog" class="plant-dialog scanner-dialog">
     <div class="scanner-content">
       <div class="dialog-header"><div><p class="eyebrow">IMPORT DE FICHES PAPIER</p><h2>Numériser une plante</h2></div><button type="button" class="close-button" id="closeScanner" aria-label="Fermer">×</button></div>
-      <p class="muted">Ajoute les deux faces de ta fiche ou importe des images. Les originaux seront conservés avec la plante. Tu peux corriger l'orientation, le cadrage et le contraste avant l'analyse.</p>
-      <p class="form-note">Il s'agit des deux faces complémentaires du même modèle de fiche, pas de deux modes de création différents. Tu peux importer les deux images ou une seule : elles seront associées à une seule plante.</p>
-      <div class="two-fields scan-inputs">
-        <label class="field-label">Face 1 — Identification botanique<input id="scanFront" type="file" accept="image/*" capture="environment"></label>
-        <label class="field-label">Face 2 — Description et tableaux<input id="scanBack" type="file" accept="image/*" capture="environment"></label>
+      <p class="muted">Importe une photo de ta fiche botanique (une seule face). La photo originale sera conservée avec la plante. Tu peux corriger l’orientation, le cadrage et le contraste avant l’analyse.</p>
+      <p class="form-note">Le modèle de fiche comporte une seule page : un seul fichier suffit pour lancer l’analyse.</p>
+      <div class="scan-inputs">
+        <label class="field-label">Photo de la fiche<input id="scanFront" type="file" accept="image/*" capture="environment"></label>
       </div>
       <div id="scanPreviews" class="scan-previews"></div>
       <div class="scan-tools">
-        <button type="button" class="secondary-button" data-scan-rotate="front">↻ Tourner face 1</button>
-        <button type="button" class="secondary-button" data-scan-rotate="back">↻ Tourner face 2</button>
+        <button type="button" class="secondary-button" data-scan-rotate="front">↻ Tourner la fiche</button>
       </div>
       <p class="form-note">Conseil : photographie la feuille à plat, bien éclairée, sans ombre. L'OCR local vise surtout le texte imprimé : l'écriture manuscrite peut être ignorée ou mal reconnue. Une première connexion est nécessaire pour télécharger le moteur et le modèle français.</p>
       <div id="ocrStatus" class="ocr-status" role="status">L'OCR français est chargé à la demande. Une connexion est nécessaire au premier chargement de son moteur.</div>
-      <div class="dialog-actions scan-dialog-actions"><button type="button" class="secondary-button" id="cancelScanner">Annuler</button><button type="button" class="secondary-button" id="useScansOnly">Joindre sans OCR</button><button type="button" class="primary-button" id="runOCR">Analyser les fiches</button></div>
+      <div class="dialog-actions scan-dialog-actions"><button type="button" class="secondary-button" id="cancelScanner">Annuler</button><button type="button" class="secondary-button" id="useScansOnly">Joindre sans OCR</button><button type="button" class="primary-button" id="runOCR">Analyser la fiche</button></div>
     </div>
   </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

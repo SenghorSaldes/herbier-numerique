@@ -43,3 +43,9 @@
 - Les mois surlignés sont associés à leur position dans la rangée des 12 mois lorsque l'OCR les distingue.
 - Les champs d'identification du recto (nom commun, nom botanique, famille) restent vides puisqu'ils ne sont pas surlignés sur le modèle fourni.
 - Cache PWA incrémenté en v5.
+
+
+## Correctif — fiche sur une seule page
+- Suppression du second emplacement d’import et des commandes de rotation de la seconde face.
+- Le scanner accepte désormais une seule photo, utilisée pour l’OCR et conservée avec la fiche botanique.
+- Mise à jour du cache PWA.
