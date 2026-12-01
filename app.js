@@ -14,6 +14,173 @@ let quiz = null;
 let toastTimer;
 const EXTRA_FIELDS = ["geographicOrigin","soilType","soilPH","exposure","hardiness","growthRate","propagation","maintenance","heightMin","heightMax","plantHabit","foliageType","foliageShape","foliageColor","flowerColor","floweringMonths","fruits","horticulturalUse"];
 
+// Champs à sélection multiple : les valeurs restent stockées comme du texte
+// (séparées par des points-virgules) pour préserver la compatibilité IndexedDB.
+const MULTI_SELECT_OPTIONS = {
+  habitat: ["Prairie", "Pelouse", "Forêt", "Lisière forestière", "Haie", "Friche", "Zone humide", "Marais", "Mare", "Cours d’eau", "Bord de chemin", "Dune", "Littoral", "Milieu rocheux", "Milieu aquatique", "Culture", "Jardin"],
+  color: ["Blanc", "Crème", "Jaune", "Orange", "Rose", "Rouge", "Violet", "Bleu", "Vert", "Brun", "Noir", "Multicolore"],
+  soilType: ["Argileux", "Limoneux", "Sableux", "Argilo-limoneux", "Sablo-limoneux", "Calcaire", "Humifère", "Tourbeux", "Caillouteux", "Rocheux", "Drainant", "Frais", "Humide", "Sec"],
+  exposure: ["Soleil", "Mi-ombre", "Ombre", "Ombre dense"],
+  propagation: ["Semis", "Bouturage", "Division", "Marcottage", "Greffage", "Bulbes / caïeux", "Drageonnage", "Éclats de souche"],
+  plantHabit: ["Dressé", "Érigé", "Étalé", "Rampant", "Tapissant", "Buissonnant", "Grimpant", "Retombant", "Rosette", "En touffe", "Arborescent", "Grimpant / volubile"],
+  foliageType: ["Caduc", "Persistant", "Semi-persistant", "Marcescent", "Semi-caduc"],
+  foliageShape: ["Linéaire", "Lancéolé", "Ovale", "Oblong", "Elliptique", "Obovale", "Arrondi", "Cordiforme", "Lobé", "Palmé", "Composé", "Aiguille", "Écaille"],
+  foliageColor: ["Vert clair", "Vert foncé", "Vert grisâtre", "Vert bleuté", "Panaché", "Pourpre", "Rouge", "Jaune", "Doré", "Argenté", "Gris"],
+  flowerColor: ["Blanc", "Crème", "Jaune", "Orange", "Rose", "Rouge", "Violet", "Bleu", "Vert", "Brun"],
+  floweringMonths: ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"],
+  horticulturalUse: ["Ornementale", "Couvre-sol", "Haie", "Haie champêtre", "Plante mellifère", "Plante médicinale", "Plante aromatique", "Comestible", "Fourragère", "Fixation des sols", "Végétalisation", "Bassin / berge", "Plantation de massif", "Fleur coupée"]
+};
+
+function parseMultiSelectValue(value) {
+  return [...new Set(String(value || "").split(/[;,|]/).map(item => item.trim()).filter(Boolean))];
+}
+
+function setupMultiSelects() {
+  $$("[data-multi-select='true']").forEach(input => {
+    if (input.dataset.multiReady) return;
+    input.dataset.multiReady = "true";
+    input.type = "hidden";
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "multi-select";
+    wrapper.innerHTML = `
+      <div class="multi-selected" aria-live="polite"></div>
+      <button type="button" class="multi-select-trigger" aria-expanded="false">
+        <span class="multi-select-placeholder">Choisir une ou plusieurs valeurs</span><span class="multi-select-chevron">⌄</span>
+      </button>
+      <div class="multi-select-menu" hidden>
+        <div class="multi-select-options"></div>
+        <div class="multi-select-custom">
+          <input type="text" class="multi-select-custom-input" placeholder="Ajouter une valeur personnalisée">
+          <button type="button" class="secondary-button small multi-select-add">Ajouter</button>
+        </div>
+      </div>`;
+    input.insertAdjacentElement("afterend", wrapper);
+
+    const optionsBox = wrapper.querySelector(".multi-select-options");
+    (MULTI_SELECT_OPTIONS[input.id] || []).forEach(option => {
+      const label = document.createElement("label");
+      label.className = "multi-select-option";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.value = option;
+      checkbox.addEventListener("change", () => {
+        const values = parseMultiSelectValue(input.value);
+        const next = checkbox.checked
+          ? [...values, option]
+          : values.filter(value => value !== option);
+        setMultiSelectValue(input, next);
+      });
+      const text = document.createElement("span");
+      text.textContent = option;
+      label.append(checkbox, text);
+      optionsBox.append(label);
+    });
+
+    wrapper.querySelector(".multi-select-trigger").addEventListener("click", () => {
+      const menu = wrapper.querySelector(".multi-select-menu");
+      const open = menu.hidden;
+      $$(".multi-select-menu").forEach(other => { other.hidden = true; });
+      $$(".multi-select-trigger").forEach(other => other.setAttribute("aria-expanded", "false"));
+      menu.hidden = !open;
+      wrapper.querySelector(".multi-select-trigger").setAttribute("aria-expanded", String(open));
+    });
+
+    const customInput = wrapper.querySelector(".multi-select-custom-input");
+    const addCustom = () => {
+      const value = customInput.value.trim();
+      if (!value) return;
+      const values = parseMultiSelectValue(input.value);
+      if (!values.some(item => item.toLocaleLowerCase("fr") === value.toLocaleLowerCase("fr"))) {
+        values.push(value);
+        setMultiSelectValue(input, values);
+      }
+      customInput.value = "";
+    };
+    wrapper.querySelector(".multi-select-add").addEventListener("click", addCustom);
+    customInput.addEventListener("keydown", event => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        addCustom();
+      }
+    });
+    refreshOneMultiSelect(input);
+  });
+
+  if (!document.documentElement.dataset.multiSelectOutsideHandler) {
+    document.documentElement.dataset.multiSelectOutsideHandler = "true";
+    document.addEventListener("click", event => {
+      if (event.target.closest(".multi-select")) return;
+      $$(".multi-select-menu").forEach(menu => { menu.hidden = true; });
+      $$(".multi-select-trigger").forEach(trigger => trigger.setAttribute("aria-expanded", "false"));
+    });
+  }
+}
+
+function refreshOneMultiSelect(input) {
+  const wrapper = input.nextElementSibling;
+  if (!wrapper?.classList.contains("multi-select")) return;
+  const known = MULTI_SELECT_OPTIONS[input.id] || [];
+  const values = [...new Set(parseMultiSelectValue(input.value).map(value =>
+    known.find(option => option.toLocaleLowerCase("fr") === value.toLocaleLowerCase("fr")) || value
+  ))];
+  input.value = values.join("; ");
+  const selectedBox = wrapper.querySelector(".multi-selected");
+  selectedBox.innerHTML = values.map(value => `
+    <span class="multi-chip">${escapeHTML(value)}
+      <button type="button" aria-label="Retirer ${escapeHTML(value)}" data-remove-multi="${escapeHTML(value)}">×</button>
+    </span>`).join("");
+
+  wrapper.querySelector(".multi-select-placeholder").textContent =
+    values.length ? `${values.length} valeur${values.length > 1 ? "s" : ""} sélectionnée${values.length > 1 ? "s" : ""}` : "Choisir une ou plusieurs valeurs";
+
+  const optionsBox = wrapper.querySelector(".multi-select-options");
+  // Les anciennes valeurs et les valeurs personnalisées restent sélectionnables.
+  optionsBox.querySelectorAll("label[data-custom-option]").forEach(node => node.remove());
+  values.filter(value => !known.includes(value)).forEach(value => {
+    const label = document.createElement("label");
+    label.className = "multi-select-option";
+    label.dataset.customOption = "true";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.value = value;
+    checkbox.checked = true;
+    checkbox.addEventListener("change", () => {
+      const next = parseMultiSelectValue(input.value).filter(item => item !== value);
+      if (checkbox.checked) next.push(value);
+      setMultiSelectValue(input, next);
+    });
+    const text = document.createElement("span");
+    text.textContent = `${value} (personnalisé)`;
+    label.append(checkbox, text);
+    optionsBox.append(label);
+  });
+
+  optionsBox.querySelectorAll("input[type='checkbox']").forEach(checkbox => {
+    checkbox.checked = values.includes(checkbox.value);
+  });
+}
+
+function setMultiSelectValue(input, values) {
+  input.value = [...new Set(values.map(value => String(value).trim()).filter(Boolean))].join("; ");
+  refreshOneMultiSelect(input);
+}
+
+function refreshMultiSelects() {
+  $$("[data-multi-select='true']").forEach(refreshOneMultiSelect);
+}
+
+document.addEventListener("click", event => {
+  const removeButton = event.target.closest("[data-remove-multi]");
+  if (!removeButton) return;
+  const wrapper = removeButton.closest(".multi-select");
+  const input = wrapper?.previousElementSibling;
+  if (!input || !input.matches("[data-multi-select='true']")) return;
+  const value = removeButton.dataset.removeMulti;
+  setMultiSelectValue(input, parseMultiSelectValue(input.value).filter(item => item !== value));
+});
+
+
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
@@ -116,6 +283,7 @@ function openPlantDialog(plant = null) {
   $("#description").value = plant?.description || "";
   $("#features").value = plant?.features || "";
   EXTRA_FIELDS.forEach(id => { const el = $("#"+id); if (el) el.value = plant?.[id] || ""; });
+  refreshMultiSelects();
   currentPhotos = [...(plant?.photos || [])];
   pendingPaperScans = [...(plant?.paperScans || [])];
   renderPhotoPreviews();
@@ -557,6 +725,7 @@ async function runPaperOCR() {
       const element = $("#" + field);
       if (element && typeof value === "string" && value.trim() && !element.value) element.value = value.trim();
     });
+    refreshMultiSelects();
     $("#formTitle").textContent = "Vérifier la fiche numérisée";
     $("#ocrReviewNote")?.remove();
     const note = document.createElement("p");
@@ -639,6 +808,7 @@ $("#installBtn").addEventListener("click", async () => {
 
 async function init() {
   try {
+    setupMultiSelects();
     db = await openDatabase();
     await refreshPlants();
     if ("serviceWorker" in navigator && location.protocol !== "file:") {

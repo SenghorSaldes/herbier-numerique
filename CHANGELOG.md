@@ -75,3 +75,12 @@
 - Remplacement de Tesseract par Gemini 3.5 Flash-Lite pour l’analyse de la fiche entière.
 - Extraction structurée limitée aux valeurs visiblement surlignées en jaune.
 - Ajout d’un proxy Cloudflare Worker pour protéger la clé API.
+
+## Formulaire — listes déroulantes à choix multiples
+- Ajout de menus déroulants à cases à cocher pour l'habitat, les couleurs, le type de sol, l'exposition, la propagation, le port, le feuillage, les couleurs florales, les mois de floraison et les usages horticoles.
+- Ajout de valeurs personnalisées dans chaque liste.
+- Conservation des valeurs sous forme de texte séparé par des points-virgules dans les propriétés existantes : aucune migration IndexedDB nécessaire.
+- Les anciennes valeurs déjà enregistrées sont relues et affichées dans les sélections, y compris les valeurs personnalisées.
+- Normalisation des choix reconnus vers les libellés de la liste, sans modifier les champs libres.
+- Actualisation du cache PWA (`herbarium-static-v13`).
+

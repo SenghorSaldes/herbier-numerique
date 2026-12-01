@@ -74,35 +74,36 @@
       <label class="field-label">Nom scientifique<input id="scientificName" maxlength="120" placeholder="Ex. : Achillea millefolium"></label>
       <label class="field-label">Famille botanique<input id="family" maxlength="100" placeholder="Ex. : Asteraceae"></label>
       <label class="field-label">Type de plante<select id="plantType"><option value="">Non renseigné</option><option>Plante sauvage</option><option>Plante ornementale</option><option>Arbre</option><option>Arbuste</option><option>Graminée</option><option>Autre</option></select></label>
-      <label class="field-label">Habitat / milieu<input id="habitat" maxlength="180" placeholder="Ex. : Prairies, bords de chemins…"></label>
+      <label class="field-label">Habitat / milieu<input id="habitat" maxlength="180" placeholder="Ex. : Prairies, bords de chemins…" data-multi-select="true"></label>
       <div class="two-fields">
         <label class="field-label">Floraison<input id="flowering" maxlength="100" placeholder="Ex. : Mai à septembre"></label>
-        <label class="field-label">Couleur<input id="color" maxlength="80" placeholder="Ex. : Jaune"></label>
+        <label class="field-label">Couleur<input id="color" maxlength="80" placeholder="Ex. : Jaune" data-multi-select="true"></label>
       </div>
       <label class="field-label">Description<textarea id="description" rows="3" maxlength="1500" placeholder="Description générale, critères d'identification…"></textarea></label>
       <label class="field-label">Autres caractéristiques<textarea id="features" rows="3" maxlength="1500" placeholder="Critères complémentaires, sélections et observations…"></textarea></label>
       <details class="botanical-extra" open>
         <summary>Informations botaniques complémentaires</summary>
+        <p class="form-note">Pour les champs proposés, sélectionne une ou plusieurs valeurs dans la liste. Tu peux aussi ajouter tes propres termes.</p>
         <div class="two-fields">
           <label class="field-label">Origine géographique<input id="geographicOrigin"></label>
-          <label class="field-label">Type de sol<input id="soilType"></label>
+          <label class="field-label">Type de sol<input id="soilType" data-multi-select="true"></label>
           <label class="field-label">pH<input id="soilPH" inputmode="decimal" placeholder="Ex. : 6,5"></label>
-          <label class="field-label">Exposition<input id="exposure" placeholder="Soleil, mi-ombre…"></label>
+          <label class="field-label">Exposition<input id="exposure" placeholder="Soleil, mi-ombre…" data-multi-select="true"></label>
           <label class="field-label">Rusticité<input id="hardiness" placeholder="Ex. : -15 °C"></label>
           <label class="field-label">Vitesse de croissance<input id="growthRate"></label>
-          <label class="field-label">Mode de multiplication<input id="propagation"></label>
+          <label class="field-label">Mode de multiplication<input id="propagation" data-multi-select="true"></label>
           <label class="field-label">Hauteur minimale<input id="heightMin" placeholder="En cm ou m"></label>
           <label class="field-label">Hauteur maximale<input id="heightMax" placeholder="En cm ou m"></label>
-          <label class="field-label">Port<input id="plantHabit"></label>
-          <label class="field-label">Type de feuillage<input id="foliageType"></label>
-          <label class="field-label">Forme du feuillage<input id="foliageShape"></label>
-          <label class="field-label">Couleur du feuillage<input id="foliageColor"></label>
-          <label class="field-label">Couleur des fleurs<input id="flowerColor"></label>
+          <label class="field-label">Port<input id="plantHabit" data-multi-select="true"></label>
+          <label class="field-label">Type de feuillage<input id="foliageType" data-multi-select="true"></label>
+          <label class="field-label">Forme du feuillage<input id="foliageShape" data-multi-select="true"></label>
+          <label class="field-label">Couleur du feuillage<input id="foliageColor" data-multi-select="true"></label>
+          <label class="field-label">Couleur des fleurs<input id="flowerColor" data-multi-select="true"></label>
           <label class="field-label">Fruits<input id="fruits"></label>
-          <label class="field-label">Utilisation horticole<input id="horticulturalUse"></label>
+          <label class="field-label">Utilisation horticole<input id="horticulturalUse" data-multi-select="true"></label>
         </div>
         <label class="field-label">Entretien<textarea id="maintenance" rows="2"></textarea></label>
-        <label class="field-label">Mois de floraison (séparés par des virgules)<input id="floweringMonths" placeholder="Ex. : avril, mai, juin"></label>
+        <label class="field-label">Mois de floraison (séparés par des virgules)<input id="floweringMonths" placeholder="Ex. : avril, mai, juin" data-multi-select="true"></label>
       </details>
       <label class="field-label">Photos <span class="muted">(plusieurs possibles)</span><input id="photos" type="file" accept="image/*" capture="environment" multiple></label>
       <div id="photoPreviews" class="photo-previews"></div>
