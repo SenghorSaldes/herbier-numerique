@@ -345,15 +345,10 @@ async function cropScanRegion(blob, rect, scale = 3) {
 
 // Extension future : un adaptateur manuscrit cloud pourra être ajouté ici, via un endpoint serveur
 // authentifié et après consentement. Aucune clé secrète ne doit être placée dans ce JavaScript.
-async function loadTesseract() {
-  if (window.Tesseract) return window.Tesseract;
-  await new Promise((resolve,reject) => {
-    const script=document.createElement("script"); script.src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
-    script.onload=resolve; script.onerror=()=>reject(new Error("Impossible de charger le moteur OCR. Une connexion Internet est nécessaire au premier chargement."));
-    document.head.appendChild(script);
-  });
-  return window.Tesseract;
-}
+// Gemini 3.5 Flash-Lite est appelé via un proxy serveur : la clé API n'est jamais stockée dans l'application.
+// Après déploiement du Worker Cloudflare, remplacer cette URL par son adresse /api/scan.
+const GEMINI_API_ENDPOINT = "https://herbier-numerique.azgteam.workers.dev/api/scan";
+
 function yellowRatio(blob, box) {
   // Le surligneur dépasse souvent la boîte des lettres reconnues par Tesseract.
   // On ajoute une petite marge autour du mot pour détecter le fond jaune.
@@ -529,101 +524,64 @@ function groupOCRWordsByLine(words, width, height, yellowFlags) {
   });
 }
 async function runPaperOCR() {
-  const selected = scanFiles.front ? ["front"] : [];
-  if (!selected.length) { notify("Ajoute la photo de ta fiche."); return; }
+  const original = scanFiles.front;
+  if (!original) { notify("Ajoute la photo de ta fiche."); return; }
   const button = $("#runOCR"); button.disabled = true;
-  let worker = null;
   try {
-    $("#ocrStatus").textContent = "Préparation des images et chargement du moteur OCR…";
-    const T = await loadTesseract();
-    worker = await T.createWorker("fra", 1, {
-      logger: message => {
-        if (message.status) $("#ocrStatus").textContent = `OCR : ${message.status}${message.progress ? " " + Math.round(message.progress * 100) + "%" : ""}`;
-      },
-      cacheMethod: "write"
-    });
-    const highlightedPages = [];
-    const originalScans = [];
-    const ocrTexts = [];
-    for (const key of selected) {
-      const original = scanFiles[key];
-      const processed = await rotatedScanBlob(original, scanRotations[key]);
-      originalScans.push(original); // conserve la photo source, pas seulement la version transformée
-      const result = await worker.recognize(processed);
-      const bitmap = await createImageBitmap(processed);
-      const words = result.data.words || [];
-      ocrTexts.push(result.data.text || "");
-      const flags = [];
-      for (const word of words) flags.push(!!word.text && await yellowRatio(processed, word.bbox) > .18);
-      const pageLines = groupOCRWordsByLine(words, bitmap.width, bitmap.height, flags);
-      // Le tableau de hauteur est petit et parfois ignoré par l'OCR pleine page :
-      // on relit cette seule ligne agrandie, puis on ne garde que ses mots jaunes.
-      const headingWord = words.find(word => normalizeOCRLabel(word.text).includes("fiche"));
-      if (headingWord && bitmap.height > bitmap.width) {
-        const headingY = ((headingWord.bbox.y0 + headingWord.bbox.y1) / 2) / bitmap.height;
-        const cropY = Math.min(.82, headingY + (1 - headingY) * .19);
-        const cropH = Math.min(.10, (1 - headingY) * .09);
-        const heightCrop = await cropScanRegion(processed, { x: .44, y: cropY, w: .37, h: cropH }, 3);
-        await worker.setParameters({ tessedit_pageseg_mode: "6" });
-        const heightResult = await worker.recognize(heightCrop);
-        await worker.setParameters({ tessedit_pageseg_mode: "3" });
-        ocrTexts.push("Détail hauteur : " + (heightResult.data.text || ""));
-        const heightWords = heightResult.data.words || [];
-        const selectedHeightWords = [];
-        for (const word of heightWords) {
-          if (word.text && await yellowRatio(heightCrop, word.bbox) > .18) selectedHeightWords.push(word.text);
-        }
-        if (selectedHeightWords.length) pageLines.push({
-          x: .48, y: cropY + cropH / 2,
-          fullText: "Hauteur " + (heightResult.data.text || ""),
-          selectedText: selectedHeightWords.join(" ")
-        });
-      }
-      highlightedPages.push({ lines: pageLines });
-      bitmap.close?.();
+    if (GEMINI_API_ENDPOINT.includes("REMPLACER-PAR-URL")) {
+      throw new Error("Le service Gemini n'est pas encore configuré. Il faut d'abord déployer le petit serveur sécurisé et renseigner son URL dans app.js.");
     }
-    const combined = ocrTexts.join("\n\n");
-    const extracted = parseHighlightedBotanicalOCR(highlightedPages);
+    $("#ocrStatus").textContent = "Envoi de la fiche à Gemini 3.5 Flash-Lite…";
+    const processed = await rotatedScanBlob(original, scanRotations.front);
+    if (processed.size > 8 * 1024 * 1024) throw new Error("La photo dépasse 8 Mo. Réduis sa taille avant de recommencer.");
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Impossible de lire la photo."));
+      reader.readAsDataURL(processed);
+    });
+    const comma = dataUrl.indexOf(",");
+    const response = await fetch(GEMINI_API_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mimeType: processed.type || "image/jpeg", image: dataUrl.slice(comma + 1) })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || `Erreur du service Gemini (${response.status}).`);
+    const extracted = payload.fields || {};
+    const originalScans = [original];
     pendingPaperScans = originalScans;
-    await worker.terminate(); worker = null;
     $("#scannerDialog").close();
     openPlantDialog();
     pendingPaperScans = originalScans;
     Object.entries(extracted).forEach(([field, value]) => {
       const element = $("#" + field);
-      if (element && !element.value) element.value = value;
+      if (element && typeof value === "string" && value.trim() && !element.value) element.value = value.trim();
     });
     $("#formTitle").textContent = "Vérifier la fiche numérisée";
     $("#ocrReviewNote")?.remove();
     const note = document.createElement("p");
     note.id = "ocrReviewNote"; note.className = "form-note";
-    note.textContent = "Seules les informations détectées dans les zones jaunes sont proposées. Le texte non surligné sert uniquement à repérer les rubriques et n’est pas repris comme donnée. Vérifie les propositions avant validation.";
+    note.textContent = "Analyse réalisée par Gemini 3.5 Flash-Lite. Seules les informations visiblement surlignées en jaune sont proposées. Les zones non surlignées ne doivent jamais être utilisées comme valeurs. Vérifie et corrige les propositions avant enregistrement.";
     $("#formTitle").parentElement.appendChild(note);
-    const summary = document.createElement("p");
-    summary.className = "form-note";
-    summary.textContent = Object.keys(extracted).length
-      ? `${Object.keys(extracted).length} champ(s) prérempli(s) : ${Object.keys(extracted).join(", ")}. Les autres champs n'ont pas été reconnus avec suffisamment de fiabilité.`
-      : "Aucun champ n'a pu être associé automatiquement. Le texte reconnu est disponible ci-dessous pour t'aider à saisir les informations.";
+    const filled = Object.entries(extracted).filter(([field, value]) => $("#" + field) && typeof value === "string" && value.trim());
+    const summary = document.createElement("p"); summary.className = "form-note";
+    summary.textContent = filled.length
+      ? `${filled.length} champ(s) proposé(s) : ${filled.map(([field]) => field).join(", ")}. Vérifie les résultats.`
+      : "Gemini n'a identifié aucune valeur surlignée avec suffisamment de certitude. Tu peux compléter la fiche manuellement.";
     $("#formTitle").parentElement.appendChild(summary);
-    const rawDetails = document.createElement("details");
-    rawDetails.className = "ocr-raw-text";
-    const rawSummary = document.createElement("summary");
-    rawSummary.textContent = "Afficher le texte brut reconnu par l'OCR";
-    const rawPre = document.createElement("pre");
-    rawPre.textContent = combined.trim() || "Aucun texte reconnu.";
-    rawPre.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font-size:.85rem;padding:10px;background:#f4f3ee;border-radius:10px";
-    rawDetails.append(rawSummary, rawPre);
-    $("#plantForm").insertBefore(rawDetails, $("#plantForm").querySelector(".dialog-actions"));
-    notify(Object.keys(extracted).length ? `Analyse terminée : ${Object.keys(extracted).length} champ(s) prérempli(s).` : "Analyse terminée, mais aucun champ n'a été reconnu.");
-
+    if (payload.notes) {
+      const details = document.createElement("details");
+      const summaryEl = document.createElement("summary"); summaryEl.textContent = "Notes de l'analyse";
+      const text = document.createElement("p"); text.textContent = payload.notes;
+      details.append(summaryEl, text); $("#plantForm").insertBefore(details, $("#plantForm").querySelector(".dialog-actions"));
+    }
+    notify(filled.length ? `Analyse Gemini terminée : ${filled.length} champ(s) proposé(s).` : "Analyse terminée, aucun champ fiable détecté.");
   } catch (error) {
     console.error(error);
-    $("#ocrStatus").textContent = error.message || "Erreur pendant l'analyse.";
-    notify("La numérisation n'a pas pu être terminée.");
-  } finally {
-    if (worker) await worker.terminate().catch(() => {});
-    button.disabled = false;
-  }
+    $("#ocrStatus").textContent = error.message || "Erreur pendant l'analyse Gemini.";
+    notify("L'analyse Gemini n'a pas pu être terminée.");
+  } finally { button.disabled = false; }
 }
 
 document.addEventListener("click", async event => {

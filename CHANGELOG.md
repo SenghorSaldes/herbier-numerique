@@ -70,3 +70,8 @@
 - Reconnaissance des mois de floraison sur le modèle de fiche fourni.
 - Deuxième lecture agrandie de la ligne « Hauteur » pour récupérer les valeurs surlignées.
 - Correction de la variable du texte OCR brut affiché après analyse.
+
+## v12
+- Remplacement de Tesseract par Gemini 3.5 Flash-Lite pour l’analyse de la fiche entière.
+- Extraction structurée limitée aux valeurs visiblement surlignées en jaune.
+- Ajout d’un proxy Cloudflare Worker pour protéger la clé API.
