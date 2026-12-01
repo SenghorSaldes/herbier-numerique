@@ -615,7 +615,7 @@ async function init() {
     db = await openDatabase();
     await refreshPlants();
     if ("serviceWorker" in navigator && location.protocol !== "file:") {
-      navigator.serviceWorker.register("./sw.js").catch(err => console.warn("Service worker non enregistré", err));
+      navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).then(registration => registration.update()).catch(err => console.warn("Service worker non enregistré", err));
     }
   } catch(error) {
     console.error(error);

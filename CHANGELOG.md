@@ -56,3 +56,8 @@
 - Le scanner affiche une seule prévisualisation de la page entière et analyse cette image sans demander de sélectionner des zones.
 - La rotation à 90° reste disponible en option.
 - Incrémentation du cache PWA pour forcer le chargement de cette interface corrigée.
+
+
+## Correctif scanner — fiche unique
+- Le scanner affiche un seul champ d'importation et un seul bouton de rotation.
+- Version du cache PWA portée à v8 et vérification de mise à jour du service worker au démarrage.
